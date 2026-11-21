@@ -50,9 +50,10 @@
 		     前景给 1x1 透明占位，这样 Android 自适应图标直接用整张图，
 		     不会被 Resizetizer 二次缩到 66% 而变小。 -->
 		<MauiIcon Include="Resources\AppIcon\appicon.png" ForegroundFile="Resources\AppIcon\appiconfg.png" Color="#07090F" />
-		<!-- 启动图：橙色 Logo 居中，深空黑底。BaseSize 给大一些，
-		     否则 Android 12+ 的 SplashScreen API 会把它缩得很小。 -->
-		<MauiSplashScreen Include="Resources\Splash\splash.png" Color="#07090F" BaseSize="512,512" />
+		<!-- 启动图：橙色 AGATE 词标，透明底。不指定 Color，让窗口背景沿用
+		     colorPrimary（浅色 #F7F8FC / 深色 #07090F），否则 Resizetizer 会把
+		     透明区压成实心深色方块，浅色主题下就是白屏中间一块黑。 -->
+		<MauiSplashScreen Include="Resources\Splash\splash.png" BaseSize="512,512" />
 		<!-- TDesign 图标（SVG）：用 MauiImage 注册，XAML 以文件名（无扩展名）引用，配合 TintColor 着色。 -->
 		<MauiImage Include="Resources\Images\*.svg" />
 		<MauiFont Include="Resources\Fonts\*" />
