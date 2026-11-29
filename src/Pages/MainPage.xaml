@@ -244,12 +244,13 @@
                                     <GradientStop Color="#3B82F6" Offset="1.0" />
                                 </LinearGradientBrush>
                             </Border.Background>
+                            <!-- 手势必须挂在 Border 上：挂在 26px 图标上时，圆内空白区域点不透 -->
+                            <Border.GestureRecognizers>
+                                <TapGestureRecognizer Tapped="OnGitFabTapped" />
+                            </Border.GestureRecognizers>
                             <Image Source="git_branch" WidthRequest="26" HeightRequest="26"
-                                   HorizontalOptions="Center" VerticalOptions="Center">
-                                <Image.GestureRecognizers>
-                                    <TapGestureRecognizer Tapped="OnGitFabTapped" />
-                                </Image.GestureRecognizers>
-                            </Image>
+                                   InputTransparent="True"
+                                   HorizontalOptions="Center" VerticalOptions="Center" />
                         </Border>
 
                         <Border IsVisible="{Binding HasChanges}"
@@ -273,16 +274,16 @@
                         <Border.StrokeShape>
                             <Ellipse />
                         </Border.StrokeShape>
+                        <!-- 同上：手势挂 Border，别挂 "+" 字形 -->
+                        <Border.GestureRecognizers>
+                            <TapGestureRecognizer Tapped="OnNewFabTapped" />
+                        </Border.GestureRecognizers>
                         <Border.Shadow>
                             <Shadow Brush="#000000" Offset="0,8" Radius="20" Opacity="0.4" />
                         </Border.Shadow>
-                        <Label Text="+" FontSize="28"
+                        <Label Text="+" FontSize="28" InputTransparent="True"
                                TextColor="{AppThemeBinding Light=#14161F, Dark=#E9ECF5}"
-                               HorizontalOptions="Center" VerticalOptions="Center">
-                            <Label.GestureRecognizers>
-                                <TapGestureRecognizer Tapped="OnNewFabTapped" />
-                            </Label.GestureRecognizers>
-                        </Label>
+                               HorizontalOptions="Center" VerticalOptions="Center" />
                     </Border>
                 </VerticalStackLayout>
             </Grid>
