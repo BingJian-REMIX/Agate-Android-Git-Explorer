@@ -99,7 +99,7 @@ public partial class MainPage : ContentPage
             OnPropertyChanged();
             OnPropertyChanged(nameof(IsBrowseMode));
             OnPropertyChanged(nameof(FabMargin));
-            OnPropertyChanged(nameof(SelectionSummary));
+            NotifySelectionChanged();
         }
     }
 
@@ -149,6 +149,39 @@ public partial class MainPage : ContentPage
             var count = Items.Count(i => i.IsSelected);
             return count == 0 ? "选择项目" : $"已选 {count} 项";
         }
+    }
+
+    /// <summary>只选中一个条目时返回它，用于多选栏里的单条目操作。</summary>
+    private FileItem? SingleSelection
+    {
+        get
+        {
+            FileItem? only = null;
+            foreach (var item in Items)
+            {
+                if (!item.IsSelected) continue;
+                if (only is not null) return null;
+                only = item;
+            }
+            return only;
+        }
+    }
+
+    public bool CanOpenWith => SingleSelection is { IsDirectory: false };
+
+    public bool CanCreateSubfolder => SingleSelection is { IsDirectory: true };
+
+    public bool CanInitRepo => SingleSelection is { IsDirectory: true } dir
+                               && dir.Name != ".git"
+                               && !GitService.IsRepository(dir.FullPath);
+
+    /// <summary>选中集合变了，依赖它的四个绑定一起刷新。</summary>
+    private void NotifySelectionChanged()
+    {
+        OnPropertyChanged(nameof(SelectionSummary));
+        OnPropertyChanged(nameof(CanOpenWith));
+        OnPropertyChanged(nameof(CanCreateSubfolder));
+        OnPropertyChanged(nameof(CanInitRepo));
     }
 
     private int _changeCount;
@@ -405,7 +438,7 @@ public partial class MainPage : ContentPage
         foreach (var item in items) Items.Add(item);
 
         CurrentPath = _relativePath.Length == 0 ? RootLabel : "/" + _relativePath;
-        OnPropertyChanged(nameof(SelectionSummary));
+        NotifySelectionChanged();
 
         _ = Task.Delay(1200).ContinueWith(_ =>
             MainThread.BeginInvokeOnMainThread(() => _animateItems = false));
@@ -796,11 +829,11 @@ public partial class MainPage : ContentPage
         await Navigation.PushAsync(editor);
     }
 
-    /// <summary>顶栏「选择」按钮进入多选（长按文件已改为「打开方式」，不再用于进多选）。</summary>
+    /// <summary>「更多 → 选择项目」进入空多选；长按条目也会直接进多选。</summary>
     private void EnterSelectionMode()
     {
         IsSelectionMode = true;
-        OnPropertyChanged(nameof(SelectionSummary));
+        NotifySelectionChanged();
     }
 
     /// <summary>右上「更多」：原本四个独立按钮 + 设置全部收进一个菜单。</summary>
@@ -844,14 +877,16 @@ public partial class MainPage : ContentPage
         }
     }
 
+    private Point _pressOrigin;
+
     private void OnItemPressed(object? sender, PointerEventArgs e)
     {
         if (ItemOf(sender) is not FileItem item) return;
         if (IsSelectionMode) return;
 
         // PointerPressed 在按下的瞬间就触发了，所以这里只启动计时器，
-        // 等 420ms 才判定为长按：目录弹操作菜单，文件进多选。
-        // 短按直接交给 OnItemTapped（目录=进入）。
+        // 等 420ms 才判定为长按：目录和文件统一进多选（单击仍是目录=进入、文件=按格式打开）。
+        _pressOrigin = e.GetPosition(sender as Element) ?? Point.Zero;
         _pressTimer?.Stop();
         _pressTimer = Dispatcher.CreateTimer();
         _pressTimer.Interval = TimeSpan.FromMilliseconds(420);
@@ -859,45 +894,22 @@ public partial class MainPage : ContentPage
         {
             _pressTimer?.Stop();
             _suppressNextTap = true;   // 长按后松开还会冒一次 Tap，屏蔽掉
-
-            if (item.IsDirectory) _ = ShowDirectoryMenuAsync(item);
-            else _ = ShowOpenWithAsync(item);
+            EnterSelection(item);
         };
         _pressTimer.Start();
     }
 
-    private async Task ShowDirectoryMenuAsync(FileItem item)
+    /// <summary>手指移动超过 12px 视为滚动/拖拽，撤销长按判定。</summary>
+    private void OnItemPointerMoved(object? sender, PointerEventArgs e)
     {
-        var options = new List<string> { "新建子文件夹", "重命名", "删除", "选择项目" };
-        // 已是 Git 仓库就不再给「初始化」，避免无意义入口；.git 目录本身也不给。
-        if (item.Name != ".git" && !GitService.IsRepository(item.FullPath))
-            options.Add("初始化 Git 仓库");
+        if (_pressTimer is null) return;
+        if (e.GetPosition(sender as Element) is not { } pos) return;
 
-        var action = await DisplayActionSheetAsync(item.Name, "取消", null, options.ToArray());
-
-        switch (action)
-        {
-            case "新建子文件夹":
-                await CreateFolderAsync(item.RelativePath);
-                break;
-
-            case "重命名":
-                await RenameItemAsync(item);
-                break;
-
-            case "删除":
-                await DeleteItemsAsync(new[] { item });
-                break;
-
-            case "选择项目":
-                EnterSelection(item);
-                break;
-
-            case "初始化 Git 仓库":
-                await InitRepositoryAsync(item);
-                break;
-        }
+        if (Math.Abs(pos.X - _pressOrigin.X) > 12 || Math.Abs(pos.Y - _pressOrigin.Y) > 12)
+            _pressTimer.Stop();
     }
+
+    private void OnListScrolled(object? sender, ItemsViewScrolledEventArgs e) => _pressTimer?.Stop();
 
     /// <summary>长按目录 → 初始化 Git 仓库。</summary>
     private async Task InitRepositoryAsync(FileItem item)
@@ -925,17 +937,39 @@ public partial class MainPage : ContentPage
 
     private void OnItemReleased(object? sender, PointerEventArgs e) => _pressTimer?.Stop();
 
+    // 单选时的上下文操作（原「长按目录弹出的菜单」搬到这里）
+    private async void OnOpenWithSelectedTapped(object? sender, EventArgs e)
+    {
+        if (SingleSelection is not { IsDirectory: false } item) return;
+        await ShowOpenWithAsync(item);
+    }
+
+    private async void OnCreateSubfolderTapped(object? sender, EventArgs e)
+    {
+        if (SingleSelection is not { IsDirectory: true } dir) return;
+        var parent = dir.RelativePath;
+        ExitSelection();
+        await CreateFolderAsync(parent);
+    }
+
+    private async void OnInitRepoTapped(object? sender, EventArgs e)
+    {
+        if (SingleSelection is not { IsDirectory: true } dir) return;
+        ExitSelection();
+        await InitRepositoryAsync(dir);
+    }
+
     private void EnterSelection(FileItem item)
     {
         IsSelectionMode = true;
         item.IsSelected = true;
-        OnPropertyChanged(nameof(SelectionSummary));
+        NotifySelectionChanged();
     }
 
     private void ToggleSelection(FileItem item)
     {
         item.IsSelected = !item.IsSelected;
-        OnPropertyChanged(nameof(SelectionSummary));
+        NotifySelectionChanged();
 
         if (Items.All(i => !i.IsSelected)) ExitSelection();
     }
@@ -944,7 +978,7 @@ public partial class MainPage : ContentPage
     {
         foreach (var item in Items) item.IsSelected = false;
         IsSelectionMode = false;
-        OnPropertyChanged(nameof(SelectionSummary));
+        NotifySelectionChanged();
     }
 
     private void OnExitSelectionTapped(object? sender, TappedEventArgs e) => ExitSelection();
@@ -952,7 +986,7 @@ public partial class MainPage : ContentPage
     private void OnSelectAllTapped(object? sender, TappedEventArgs e)
     {
         foreach (var item in Items) item.IsSelected = true;
-        OnPropertyChanged(nameof(SelectionSummary));
+        NotifySelectionChanged();
     }
 
     private async Task OpenEditorAsync(FileItem item)

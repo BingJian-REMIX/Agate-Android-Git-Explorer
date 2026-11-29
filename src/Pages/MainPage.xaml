@@ -122,6 +122,16 @@
                     <Button Grid.Column="0" Text="批量重命名" Clicked="OnBatchRenameTapped" Style="{StaticResource CtxButton}" />
                     <Button Grid.Column="1" Text="分割 / 合并" Clicked="OnSplitMergeTapped" Style="{StaticResource CtxButton}" />
                 </Grid>
+
+                <!-- 第四行：只在单选时出现，承接原长按菜单里的入口 -->
+                <Grid ColumnDefinitions="Auto,Auto,Auto" ColumnSpacing="6" HorizontalOptions="Start">
+                    <Button Grid.Column="0" Text="打开方式" Clicked="OnOpenWithSelectedTapped"
+                            Style="{StaticResource CtxButton}" IsVisible="{Binding CanOpenWith}" />
+                    <Button Grid.Column="1" Text="新建子文件夹" Clicked="OnCreateSubfolderTapped"
+                            Style="{StaticResource CtxButton}" IsVisible="{Binding CanCreateSubfolder}" />
+                    <Button Grid.Column="2" Text="初始化 Git" Clicked="OnInitRepoTapped"
+                            Style="{StaticResource CtxButton}" IsVisible="{Binding CanInitRepo}" />
+                </Grid>
             </VerticalStackLayout>
 
             <!-- ==================== 文件列表 + FAB ==================== -->
@@ -130,7 +140,8 @@
                              Command="{Binding RefreshCommand}"
                              RefreshColor="{AppThemeBinding Light=#5B4BE0, Dark=#7C5CFF}">
 
-                    <CollectionView ItemsSource="{Binding Items}" SelectionMode="None">
+                    <CollectionView ItemsSource="{Binding Items}" SelectionMode="None"
+                                    Scrolled="OnListScrolled">
                         <CollectionView.ItemTemplate>
                             <DataTemplate x:DataType="models:FileItem">
                                 <Grid ColumnDefinitions="22,*,Auto"
@@ -142,6 +153,7 @@
                                     <Grid.GestureRecognizers>
                                         <TapGestureRecognizer Tapped="OnItemTapped" />
                                         <PointerGestureRecognizer PointerPressed="OnItemPressed"
+                                                                  PointerMoved="OnItemPointerMoved"
                                                                   PointerReleased="OnItemReleased"
                                                                   PointerExited="OnItemReleased" />
                                     </Grid.GestureRecognizers>
