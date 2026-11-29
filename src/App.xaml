@@ -21,6 +21,17 @@
                 <Setter Property="BackgroundColor" Value="{AppThemeBinding Light=#FFFFFF, Dark=#161A26}" />
                 <Setter Property="BorderColor" Value="{AppThemeBinding Light=#DCE1EC, Dark=#232838}" />
             </Style>
+
+            <!-- 多选栏里的单条目操作：无边、整行、大点击区 -->
+            <Style x:Key="CtxWideButton" TargetType="Button">
+                <Setter Property="HeightRequest" Value="46" />
+                <Setter Property="CornerRadius" Value="12" />
+                <Setter Property="FontSize" Value="13" />
+                <Setter Property="Padding" Value="0" />
+                <Setter Property="BorderWidth" Value="0" />
+                <Setter Property="TextColor" Value="{AppThemeBinding Light=#14161F, Dark=#E9ECF5}" />
+                <Setter Property="BackgroundColor" Value="{AppThemeBinding Light=#EBEEF7, Dark=#161A26}" />
+            </Style>
         </ResourceDictionary>
     </Application.Resources>
 </Application>

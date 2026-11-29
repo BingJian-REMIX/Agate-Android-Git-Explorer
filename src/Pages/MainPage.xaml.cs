@@ -836,25 +836,49 @@ public partial class MainPage : ContentPage
         NotifySelectionChanged();
     }
 
-    /// <summary>右上「更多」：原本四个独立按钮 + 设置全部收进一个菜单。</summary>
+    /// <summary>右上「更多」：所有顶层入口收在一个菜单里，不再有「浏览位置」这层二级菜单。</summary>
     private async void OnOverflowTapped(object? sender, TappedEventArgs e)
     {
         var server = LocalServerService.Shared;
         var actions = new List<string>
         {
-            "浏览位置…",
-            server.IsRunning ? "本地服务（运行中）" : "启动本地服务",
-            _showHidden ? "隐藏隐藏文件" : "显示隐藏文件",
-            "选择项目",
-            "设置"
+            _root != StorageAccess.ExternalRoot ? "打开手机存储" : "返回演示仓库",
+            "书签…"
         };
+
+        // 网络存储连接逐个作为入口列在这里
+        foreach (var c in NetworkStore.Connections) actions.Add(c.Name);
+        if (NetworkStore.Connections.Count > 0) actions.Add("网络存储管理…");
+
+        actions.Add("部署预览…");
+        actions.Add(server.IsRunning ? "本地服务（运行中）" : "启动本地服务");
+        actions.Add(_showHidden ? "隐藏隐藏文件" : "显示隐藏文件");
+        actions.Add("选择项目");
+        actions.Add("设置");
 
         var choice = await DisplayActionSheetAsync("更多", "取消", null, actions.ToArray());
 
         switch (choice)
         {
-            case "浏览位置…":
-                OnSwitchRootTapped(sender, e);
+            case "打开手机存储":
+                OnPhoneStorageTapped(sender, e);
+                break;
+
+            case "返回演示仓库":
+                var repo = await TestRepoFactory.EnsureAsync();
+                SwitchRoot(repo);
+                break;
+
+            case "书签…":
+                await ShowBookmarksAsync();
+                break;
+
+            case "网络存储管理…":
+                await Navigation.PushAsync(new NetworkStoragePage());
+                break;
+
+            case "部署预览…":
+                await StartDeployPreviewAsync();
                 break;
 
             case "启动本地服务":
@@ -875,6 +899,11 @@ public partial class MainPage : ContentPage
                 await Navigation.PushAsync(new SettingsPage());
                 break;
         }
+
+        // 点中的是某个网络存储连接 → 直接浏览远端目录
+        var conn = NetworkStore.Connections.FirstOrDefault(c => c.Name == choice);
+        if (conn is not null)
+            await Navigation.PushAsync(new NetworkBrowserPage(conn));
     }
 
     private Point _pressOrigin;
@@ -1010,6 +1039,36 @@ public partial class MainPage : ContentPage
     }
 
     // ------------------------------------------------------------ 本地静态服务器
+
+    /// <summary>临时部署预览：选一个目录当网站根目录，起服务后直接用浏览器打开。</summary>
+    private async Task StartDeployPreviewAsync()
+    {
+        var picker = new FolderPickerPage(RepoPath.Combine(_root, _relativePath));
+        await Navigation.PushAsync(picker);
+
+        var folder = await picker.Result;
+        if (string.IsNullOrEmpty(folder)) return;
+
+        var server = LocalServerService.Shared;
+        try
+        {
+            // 已在别的目录上跑着就先停掉，避免显示的还是旧根目录
+            if (server.IsRunning) server.Stop();
+
+            var url = server.Start(folder, AppSettings.ServerPort);
+            OnPropertyChanged(nameof(ServerStatus));
+
+            var open = await this.SafeConfirmAsync("部署预览",
+                $"网站根目录：{folder}\n\n{url}\n\n用浏览器打开？", "打开", "好");
+            if (open)
+                await Browser.Default.OpenAsync(url, BrowserLaunchMode.SystemPreferred);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("deploy-preview", ex);
+            await this.SafeAlertAsync("启动失败", ex.Message, "好");
+        }
+    }
 
     private async void OnServerTapped(object? sender, TappedEventArgs e)
     {
@@ -1571,53 +1630,6 @@ public partial class MainPage : ContentPage
         }
 
         SwitchRoot(StorageAccess.ExternalRoot);
-    }
-
-    private async void OnSwitchRootTapped(object? sender, TappedEventArgs e)
-    {
-        var options = new List<string>();
-        if (_root != StorageAccess.ExternalRoot) options.Add("打开手机存储");
-        else options.Add("返回演示仓库");
-
-        options.Add("书签…");
-        options.Add("设置…");
-
-        // 网络存储连接逐个作为入口出现在「浏览位置」里；再加一个管理入口
-        foreach (var c in NetworkStore.Connections) options.Add(c.Name);
-        if (NetworkStore.Connections.Count > 0) options.Add("网络存储管理…");
-
-        var action = await DisplayActionSheetAsync("浏览位置", "取消", null, options.ToArray());
-
-        switch (action)
-        {
-            case "打开手机存储":
-                OnPhoneStorageTapped(sender, e);
-                break;
-
-            case "返回演示仓库":
-                var repo = await TestRepoFactory.EnsureAsync();
-                SwitchRoot(repo);
-                break;
-
-            case "书签…":
-                await ShowBookmarksAsync();
-                break;
-
-            case "设置…":
-                await Navigation.PushAsync(new SettingsPage());
-                break;
-        }
-
-        if (action == "网络存储管理…")
-        {
-            await Navigation.PushAsync(new NetworkStoragePage());
-            return;
-        }
-
-        // 点中的是某个网络存储连接 → 直接浏览远端目录
-        var conn = NetworkStore.Connections.FirstOrDefault(c => c.Name == action);
-        if (conn is not null)
-            await Navigation.PushAsync(new NetworkBrowserPage(conn));
     }
 
     private async Task ShowBookmarksAsync()

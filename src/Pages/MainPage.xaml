@@ -123,15 +123,18 @@
                     <Button Grid.Column="1" Text="分割 / 合并" Clicked="OnSplitMergeTapped" Style="{StaticResource CtxButton}" />
                 </Grid>
 
-                <!-- 第四行：只在单选时出现，承接原长按菜单里的入口 -->
-                <Grid ColumnDefinitions="Auto,Auto,Auto" ColumnSpacing="6" HorizontalOptions="Start">
-                    <Button Grid.Column="0" Text="打开方式" Clicked="OnOpenWithSelectedTapped"
-                            Style="{StaticResource CtxButton}" IsVisible="{Binding CanOpenWith}" />
-                    <Button Grid.Column="1" Text="新建子文件夹" Clicked="OnCreateSubfolderTapped"
-                            Style="{StaticResource CtxButton}" IsVisible="{Binding CanCreateSubfolder}" />
-                    <Button Grid.Column="2" Text="初始化 Git" Clicked="OnInitRepoTapped"
-                            Style="{StaticResource CtxButton}" IsVisible="{Binding CanInitRepo}" />
-                </Grid>
+                <!-- 第四行：只在单选时出现，承接原长按菜单里的入口。
+                     「打开方式」和「新建子文件夹」互斥，叠在同一格里，可见的那个占满整行。 -->
+                <VerticalStackLayout Spacing="6">
+                    <Grid>
+                        <Button Text="打开方式" Clicked="OnOpenWithSelectedTapped"
+                                Style="{StaticResource CtxWideButton}" IsVisible="{Binding CanOpenWith}" />
+                        <Button Text="新建子文件夹" Clicked="OnCreateSubfolderTapped"
+                                Style="{StaticResource CtxWideButton}" IsVisible="{Binding CanCreateSubfolder}" />
+                    </Grid>
+                    <Button Text="初始化 Git 仓库" Clicked="OnInitRepoTapped"
+                            Style="{StaticResource CtxWideButton}" IsVisible="{Binding CanInitRepo}" />
+                </VerticalStackLayout>
             </VerticalStackLayout>
 
             <!-- ==================== 文件列表 + FAB ==================== -->
