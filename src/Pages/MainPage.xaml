@@ -27,12 +27,13 @@
                     <Border.StrokeShape>
                         <RoundRectangle CornerRadius="10" />
                     </Border.StrokeShape>
+                    <!-- 手势挂 Border：挂 18px 图标上时按钮四角点不透 -->
+                    <Border.GestureRecognizers>
+                        <TapGestureRecognizer Tapped="OnUpTapped" />
+                    </Border.GestureRecognizers>
                     <Image Source="{AppThemeBinding Light=arrow_left_light, Dark=arrow_left}" WidthRequest="18" HeightRequest="18"
-                           HorizontalOptions="Center" VerticalOptions="Center">
-                        <Image.GestureRecognizers>
-                            <TapGestureRecognizer Tapped="OnUpTapped" />
-                        </Image.GestureRecognizers>
-                    </Image>
+                           InputTransparent="True"
+                           HorizontalOptions="Center" VerticalOptions="Center" />
                 </Border>
 
                 <VerticalStackLayout Grid.Column="1" Spacing="3" VerticalOptions="Center">
@@ -59,12 +60,12 @@
                         <Border.StrokeShape>
                             <RoundRectangle CornerRadius="9" />
                         </Border.StrokeShape>
+                        <Border.GestureRecognizers>
+                            <TapGestureRecognizer Tapped="OnOverflowTapped" />
+                        </Border.GestureRecognizers>
                         <Image Source="{AppThemeBinding Light=more_light, Dark=more}" WidthRequest="16" HeightRequest="16"
-                               HorizontalOptions="Center" VerticalOptions="Center">
-                            <Image.GestureRecognizers>
-                                <TapGestureRecognizer Tapped="OnOverflowTapped" />
-                            </Image.GestureRecognizers>
-                        </Image>
+                               InputTransparent="True"
+                               HorizontalOptions="Center" VerticalOptions="Center" />
                     </Border>
                 </HorizontalStackLayout>
             </Grid>
@@ -82,12 +83,12 @@
                         <Border.StrokeShape>
                             <RoundRectangle CornerRadius="10" />
                         </Border.StrokeShape>
+                        <Border.GestureRecognizers>
+                            <TapGestureRecognizer Tapped="OnExitSelectionTapped" />
+                        </Border.GestureRecognizers>
                         <Image Source="{AppThemeBinding Light=close_light, Dark=close}" WidthRequest="14" HeightRequest="14"
-                               HorizontalOptions="Center" VerticalOptions="Center">
-                            <Image.GestureRecognizers>
-                                <TapGestureRecognizer Tapped="OnExitSelectionTapped" />
-                            </Image.GestureRecognizers>
-                        </Image>
+                               InputTransparent="True"
+                               HorizontalOptions="Center" VerticalOptions="Center" />
                     </Border>
 
                     <Label Grid.Column="1" Text="{Binding SelectionSummary}" FontSize="14"

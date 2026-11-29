@@ -17,13 +17,12 @@
                 <Border.StrokeShape>
                     <RoundRectangle CornerRadius="10" />
                 </Border.StrokeShape>
+                <Border.GestureRecognizers>
+                    <TapGestureRecognizer Tapped="OnUpTapped" />
+                </Border.GestureRecognizers>
                 <Image Source="{AppThemeBinding Light=arrow_left_light, Dark=arrow_left}"
-                       WidthRequest="18" HeightRequest="18"
-                       HorizontalOptions="Center" VerticalOptions="Center">
-                    <Image.GestureRecognizers>
-                        <TapGestureRecognizer Tapped="OnUpTapped" />
-                    </Image.GestureRecognizers>
-                </Image>
+                       WidthRequest="18" HeightRequest="18" InputTransparent="True"
+                       HorizontalOptions="Center" VerticalOptions="Center" />
             </Border>
 
             <Label x:Name="PathLabel" Grid.Column="1" FontSize="13" VerticalOptions="Center"
