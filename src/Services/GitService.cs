@@ -633,6 +633,45 @@ public sealed class GitService
         return repo.Head.FriendlyName;
     }
 
+    // ---------------------------------------------------------------- 远程
+
+    /// <summary>读取远程地址；没有该远程时返回 null。</summary>
+    public static string? GetRemoteUrl(string repoRoot, string name = "origin")
+    {
+        var root = RepoPath.NormalizeAbsolute(repoRoot);
+        if (!IsRepository(root)) return null;
+
+        using var repo = new Repository(root);
+        return repo.Network.Remotes[name]?.Url;
+    }
+
+    /// <summary>新增或修改远程地址。</summary>
+    public static void SetRemoteUrl(string repoRoot, string url, string name = "origin")
+    {
+        var root = RepoPath.NormalizeAbsolute(repoRoot);
+        if (!IsRepository(root))
+            throw new InvalidOperationException($"不是有效的 Git 仓库：{root}");
+
+        using var repo = new Repository(root);
+
+        if (repo.Network.Remotes[name] is null)
+            repo.Network.Remotes.Add(name, url);
+        else
+            repo.Network.Remotes.Update(name, r => r.Url = url);
+    }
+
+    /// <summary>删除远程。</summary>
+    public static void RemoveRemote(string repoRoot, string name = "origin")
+    {
+        var root = RepoPath.NormalizeAbsolute(repoRoot);
+        if (!IsRepository(root))
+            throw new InvalidOperationException($"不是有效的 Git 仓库：{root}");
+
+        using var repo = new Repository(root);
+        var remote = repo.Network.Remotes[name];
+        if (remote is not null) repo.Network.Remotes.Remove(remote.Name);
+    }
+
     /// <summary>LibGit2Sharp 0.32.0 期望的原生库文件名（LibGit2Sharp 按 libgit2-&lt;sha&gt; 硬编码查找）。</summary>
     public const string ExpectedNativeLibrary = "libgit2-5853918.so";
 

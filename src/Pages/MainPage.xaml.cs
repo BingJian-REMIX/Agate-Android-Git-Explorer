@@ -609,12 +609,45 @@ public partial class MainPage : ContentPage
         }
     }
 
+    /// <summary>安装 APK：先确认「安装未知应用」已为本应用打开，再唤起系统安装器。</summary>
+    private async Task InstallApkAsync(FileItem item)
+    {
+        if (!ApkInstaller.CanInstall())
+        {
+            var go = await this.SafeConfirmAsync("需要安装权限",
+                "Agate 还没有「安装未知应用」权限。\n\n到系统设置里为 Agate 打开这个开关，然后返回再点一次文件。",
+                "去设置", "取消");
+            if (!go) return;
+
+            try { ApkInstaller.OpenUnknownSourcesSettings(); }
+            catch (Exception ex) { AppLog.Error("apk-settings", ex); }
+            return;
+        }
+
+        try
+        {
+            ApkInstaller.Install(item.FullPath);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("apk-install", ex);
+            await this.SafeAlertAsync("无法安装", ex.Message, "好");
+        }
+    }
+
     /// <summary>
     /// 按扩展名分流：文本进编辑器、图片/svg 进预览、归档不解压预览、字体/媒体应用内预览、
     /// 未知扩展名或没有扩展名则弹「打开方式」让用户决定。
     /// </summary>
     private async Task DispatchOpenAsync(FileItem item)
     {
+        // APK 不走预览：直接交给系统安装器
+        if (ApkInstaller.IsApk(item.FullPath))
+        {
+            await InstallApkAsync(item);
+            return;
+        }
+
         switch (FileKinds.Classify(item.FullPath))
         {
             case FileKind.Text:
@@ -770,6 +803,8 @@ public partial class MainPage : ContentPage
         var options = new List<string>();
         var kind = FileKinds.Classify(item.FullPath);
 
+        if (ApkInstaller.IsApk(item.FullPath)) options.Add("安装 APK");
+
         switch (kind)
         {
             case FileKind.Text:
@@ -807,6 +842,7 @@ public partial class MainPage : ContentPage
 
         switch (action)
         {
+            case "安装 APK": await InstallApkAsync(item); break;
             case "十六进制查看": await OpenHexAsync(item); break;
             case "编辑（源码）": await OpenEditorAsync(item); break;
             case "Markdown 预览": await OpenMarkdownPreviewAsync(item); break;
@@ -850,6 +886,8 @@ public partial class MainPage : ContentPage
         foreach (var c in NetworkStore.Connections) actions.Add(c.Name);
         if (NetworkStore.Connections.Count > 0) actions.Add("网络存储管理…");
 
+        if (IsGitRepo) actions.Add("远程仓库…");
+
         actions.Add("部署预览…");
         actions.Add(server.IsRunning ? "本地服务（运行中）" : "启动本地服务");
         actions.Add(_showHidden ? "隐藏隐藏文件" : "显示隐藏文件");
@@ -879,6 +917,10 @@ public partial class MainPage : ContentPage
 
             case "部署预览…":
                 await StartDeployPreviewAsync();
+                break;
+
+            case "远程仓库…":
+                await ManageRemoteAsync();
                 break;
 
             case "启动本地服务":
@@ -965,6 +1007,77 @@ public partial class MainPage : ContentPage
     }
 
     private void OnItemReleased(object? sender, PointerEventArgs e) => _pressTimer?.Stop();
+
+    /// <summary>查看 / 添加 / 修改 / 删除当前仓库的 origin。</summary>
+    private async Task ManageRemoteAsync()
+    {
+        string? current;
+        try { current = GitService.GetRemoteUrl(_root); }
+        catch (Exception ex)
+        {
+            await this.SafeAlertAsync("读取远程失败", ex.Message, "好");
+            return;
+        }
+
+        var options = current is null
+            ? new List<string> { "添加 origin" }
+            : new List<string> { "修改 origin", "复制地址", "删除 origin" };
+
+        var choice = await DisplayActionSheetAsync(current ?? "未配置 origin", "取消", null, options.ToArray());
+
+        switch (choice)
+        {
+            case "添加 origin":
+            case "修改 origin":
+                var url = await DisplayPromptAsync("远程地址", "HTTPS 地址，例如 https://github.com/用户/仓库.git",
+                    "保存", "取消", "https://", keyboard: Keyboard.Url, initialValue: current ?? string.Empty);
+                if (string.IsNullOrWhiteSpace(url)) return;
+
+                url = url.Trim();
+                if (!url.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+                    && !url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+                {
+                    await this.SafeAlertAsync("地址不支持",
+                        "Agate 只用 HTTPS + Token 访问远程，SSH 地址（git@…）暂不支持。", "好");
+                    return;
+                }
+
+                try
+                {
+                    GitService.SetRemoteUrl(_root, url);
+                    await this.SafeAlertAsync("已保存", "origin → " + url, "好");
+                }
+                catch (Exception ex)
+                {
+                    AppLog.Error("remote-set", ex);
+                    await this.SafeAlertAsync("保存失败", ex.Message, "好");
+                }
+                break;
+
+            case "复制地址":
+                if (current is null) return;
+                await Clipboard.Default.SetTextAsync(current);
+                await this.SafeAlertAsync("已复制", current, "好");
+                break;
+
+            case "删除 origin":
+                if (!await this.SafeConfirmAsync("删除远程", "移除 origin 之后将无法推送，确定？", "删除", "取消"))
+                    return;
+
+                try
+                {
+                    GitService.RemoveRemote(_root);
+                    await this.SafeAlertAsync("已删除", "origin 已移除。", "好");
+                }
+                catch (Exception ex)
+                {
+                    AppLog.Error("remote-remove", ex);
+                    await this.SafeAlertAsync("删除失败", ex.Message, "好");
+                }
+                break;
+        }
+    }
+
 
     // 单选时的上下文操作（原「长按目录弹出的菜单」搬到这里）
     private async void OnOpenWithSelectedTapped(object? sender, EventArgs e)

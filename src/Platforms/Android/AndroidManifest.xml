@@ -23,4 +23,6 @@
 	<uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
 	<!-- 向 Shizuku 申请 shell 权限 -->
 	<uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
+	<!-- 安装 APK：Android 8+ 还需用户在系统里为 Agate 打开「安装未知应用」 -->
+	<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 </manifest>
