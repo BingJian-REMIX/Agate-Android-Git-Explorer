@@ -47,10 +47,23 @@
                 </VerticalStackLayout>
 
                 <HorizontalStackLayout Grid.Column="2" Spacing="8" VerticalOptions="Center">
-                    <BoxView WidthRequest="5" HeightRequest="5" CornerRadius="2.5"
-                             Color="{AppThemeBinding Light=#5B4BE0, Dark=#7C5CFF}" VerticalOptions="Center" />
-                    <Label Text="{Binding BranchName}" FontSize="12"
-                           TextColor="{AppThemeBinding Light=#5F6779, Dark=#8B94A8}" VerticalOptions="Center" />
+                    <!-- 分支名可点：直接进 Git 操作页（切分支 / rebase / 历史）。
+                         手势挂 Border，子元素 InputTransparent，和 FAB 的处理方式一致。 -->
+                    <Border Padding="7,4" StrokeThickness="0" BackgroundColor="Transparent"
+                            VerticalOptions="Center">
+                        <Border.StrokeShape>
+                            <RoundRectangle CornerRadius="8" />
+                        </Border.StrokeShape>
+                        <Border.GestureRecognizers>
+                            <TapGestureRecognizer Tapped="OnBranchNameTapped" />
+                        </Border.GestureRecognizers>
+                        <HorizontalStackLayout Spacing="5" InputTransparent="True" VerticalOptions="Center">
+                            <BoxView WidthRequest="5" HeightRequest="5" CornerRadius="2.5"
+                                     Color="{AppThemeBinding Light=#5B4BE0, Dark=#7C5CFF}" VerticalOptions="Center" />
+                            <Label Text="{Binding BranchName}" FontSize="12"
+                                   TextColor="{AppThemeBinding Light=#5F6779, Dark=#8B94A8}" VerticalOptions="Center" />
+                        </HorizontalStackLayout>
+                    </Border>
 
                     <!-- 更多：浏览位置 / 本地服务 / 隐藏文件 / 选择项目 / 设置 全部收进此菜单 -->
                     <Border WidthRequest="30" HeightRequest="30"
@@ -327,15 +340,15 @@
 
             <Border x:Name="SheetPanel"
                     VerticalOptions="End"
-                    HeightRequest="480"
-                    TranslationY="520"
+                    HeightRequest="560"
+                    TranslationY="600"
                     StrokeThickness="0"
                     BackgroundColor="{AppThemeBinding Light=#FFFFFF, Dark=#0D1018}">
                 <Border.StrokeShape>
                     <RoundRectangle CornerRadius="26,26,0,0" />
                 </Border.StrokeShape>
 
-                <Grid RowDefinitions="Auto,*,Auto,Auto" Padding="18,14,18,18" RowSpacing="12">
+                <Grid RowDefinitions="Auto,*,Auto,Auto,Auto" Padding="18,14,18,18" RowSpacing="12">
 
                     <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
                         <VerticalStackLayout Spacing="3">
@@ -429,6 +442,13 @@
                             </LinearGradientBrush>
                         </Button.Background>
                     </Button>
+
+                    <!-- 抽屉里的快捷 Git 操作：拉取 / 推送 / 全部操作（分支、rebase、历史…） -->
+                    <Grid Grid.Row="4" ColumnDefinitions="*,*,*" ColumnSpacing="6">
+                        <Button Text="拉取" Clicked="OnSheetPullTapped" Style="{StaticResource CtxButton}" />
+                        <Button Grid.Column="1" Text="推送" Clicked="OnSheetPushTapped" Style="{StaticResource CtxButton}" />
+                        <Button Grid.Column="2" Text="操作…" Clicked="OnSheetOpsTapped" Style="{StaticResource CtxButton}" />
+                    </Grid>
                 </Grid>
             </Border>
         </Grid>

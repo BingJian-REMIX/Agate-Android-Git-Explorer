@@ -879,6 +879,7 @@ public partial class MainPage : ContentPage
         var actions = new List<string>
         {
             _root != StorageAccess.ExternalRoot ? "打开手机存储" : "返回演示仓库",
+            "克隆仓库…",
             "书签…"
         };
 
@@ -886,7 +887,11 @@ public partial class MainPage : ContentPage
         foreach (var c in NetworkStore.Connections) actions.Add(c.Name);
         if (NetworkStore.Connections.Count > 0) actions.Add("网络存储管理…");
 
-        if (IsGitRepo) actions.Add("远程仓库…");
+        if (IsGitRepo)
+        {
+            actions.Add("Git 操作…");
+            actions.Add("远程仓库…");
+        }
 
         actions.Add("部署预览…");
         actions.Add(server.IsRunning ? "本地服务（运行中）" : "启动本地服务");
@@ -909,6 +914,14 @@ public partial class MainPage : ContentPage
 
             case "书签…":
                 await ShowBookmarksAsync();
+                break;
+
+            case "克隆仓库…":
+                await CloneRepositoryAsync();
+                break;
+
+            case "Git 操作…":
+                await OpenGitOpsAsync();
                 break;
 
             case "网络存储管理…":
@@ -1007,6 +1020,199 @@ public partial class MainPage : ContentPage
     }
 
     private void OnItemReleased(object? sender, PointerEventArgs e) => _pressTimer?.Stop();
+
+    /// <summary>
+    /// 「更多 → 克隆仓库…」：输入 HTTPS 地址 → 选父目录 → Clone，成功后直接把浏览根切过去。
+    /// 私有仓库的 Token 按主机名由 CredentialStore 自动匹配。
+    /// </summary>
+    private async Task CloneRepositoryAsync()
+    {
+        var url = await DisplayPromptAsync("克隆仓库",
+            "HTTPS 地址。私有仓库会按主机名自动匹配「设置 → Token 管理」里的 Token。",
+            "下一步", "取消", "https://github.com/user/repo.git",
+            keyboard: Keyboard.Url);
+        if (string.IsNullOrWhiteSpace(url)) return;
+
+        url = url.Trim();
+        if (!url.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+            && !url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+        {
+            await this.SafeAlertAsync("地址不支持",
+                "Agate 目前只支持 HTTPS 克隆（SSH 需要密钥代理，暂未接入）。\n\n" +
+                "把地址换成 https://… 的形式再试。", "好");
+            return;
+        }
+
+        var folder = DeriveCloneFolderName(url);
+
+        // 选父目录：当前就在手机存储里就从这里开始，否则从存储根开始（App 沙盒里翻不出去）
+        var start = _root.StartsWith(StorageAccess.ExternalRoot, StringComparison.Ordinal)
+            ? _root
+            : StorageAccess.ExternalRoot;
+
+        var picker = new FolderPickerPage(start);
+        await Navigation.PushAsync(picker);
+        var parent = await picker.Result;
+        if (string.IsNullOrWhiteSpace(parent)) return;
+
+        var target = Path.Combine(parent, folder);
+
+        // 目标已存在且非空 → 让用户改个名字，而不是把 clone 失败丢给他
+        if (Directory.Exists(target) && Directory.EnumerateFileSystemEntries(target).Any())
+        {
+            var renamed = await DisplayPromptAsync("目标已存在",
+                $"「{folder}」已经存在且非空。换一个目录名，或先到文件列表里把它清掉。",
+                "用这个名字", "取消", folder, maxLength: 64);
+            if (string.IsNullOrWhiteSpace(renamed)) return;
+            folder = renamed.Trim();
+            target = Path.Combine(parent, folder);
+        }
+
+        var confirmed = await this.SafeConfirmAsync("开始克隆",
+            $"仓库：{url}\n目标：{target}\n\n大仓库在手机上可能要几分钟，期间请保持前台。",
+            "克隆", "取消");
+        if (!confirmed) return;
+
+        IsLoading = true;
+        var lastPercent = -1;
+
+        try
+        {
+            // 克隆期间把百分比写在顶栏路径上：比一个转圈更能说明"在动"
+            var progress = new Progress<double>(value =>
+            {
+                var percent = (int)value;
+                if (percent == lastPercent) return;
+
+                lastPercent = percent;
+                CurrentPath = $"克隆中 {percent}%";
+            });
+
+            await _git.CloneAsync(url, target, progress);
+
+            SwitchRoot(target);
+            await this.SafeAlertAsync("克隆完成", $"已克隆到：\n{target}", "好");
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("git-clone", ex);
+            await this.SafeAlertAsync("克隆失败", GitService.ExplainCloneError(ex.Message, target), "好");
+        }
+        finally
+        {
+            IsLoading = false;
+        }
+    }
+
+    /// <summary>从仓库 URL 推导一个可用的本地目录名：去 .git、取最后一段、过滤非法字符。</summary>
+    private static string DeriveCloneFolderName(string url)
+    {
+        var name = url.Trim();
+
+        var cut = name.IndexOfAny(new[] { '?', '#' });
+        if (cut > 0) name = name[..cut];
+
+        while (name.EndsWith("/", StringComparison.Ordinal)) name = name[..^1];
+        if (name.EndsWith(".git", StringComparison.OrdinalIgnoreCase)) name = name[..^4];
+
+        var slash = name.LastIndexOf('/');
+        if (slash >= 0 && slash < name.Length - 1) name = name[(slash + 1)..];
+
+        foreach (var c in Path.GetInvalidFileNameChars()) name = name.Replace(c, '-');
+
+        return string.IsNullOrWhiteSpace(name) ? "repo" : name;
+    }
+
+    /// <summary>打开 Git 操作页（分支 / rebase / 历史 / 危险操作），返回时刷新列表与分支名。</summary>
+    private async Task OpenGitOpsAsync()
+    {
+        if (!IsGitRepo)
+        {
+            await this.SafeAlertAsync("不是 Git 仓库", "当前目录不在 Git 仓库中。", "好");
+            return;
+        }
+
+        var page = new GitOpsPage(_root);
+        page.Disappearing += (_, _) =>
+        {
+            // 里面可能切了分支、丢弃了改动、撤销了提交，回来必须重算仓库上下文
+            ApplyRepoContext(_root);
+            _ = LoadAsync();
+        };
+
+        await Navigation.PushAsync(page);
+    }
+
+    // ---------------------------------------------------------------- 抽屉快捷操作
+
+    /// <summary>点顶栏的分支名 → Git 操作页（切换分支 / 看历史的最短路径）。</summary>
+    private async void OnBranchNameTapped(object? sender, TappedEventArgs e)
+    {
+        if (!IsGitRepo) return;
+        await OpenGitOpsAsync();
+    }
+
+    private async void OnSheetPullTapped(object? sender, EventArgs e)
+    {
+        if (!IsGitRepo) return;
+
+        var choice = await DisplayActionSheetAsync("拉取", "取消", null,
+            "rebase（历史保持线性）", "merge（生成合并提交）", "只抓取 fetch");
+
+        switch (choice)
+        {
+            case "rebase（历史保持线性）":
+                await RunGitOpAsync("拉取（rebase）", () => _git.PullAsync(_root, PullStrategy.Rebase));
+                break;
+
+            case "merge（生成合并提交）":
+                await RunGitOpAsync("拉取（merge）", () => _git.PullAsync(_root, PullStrategy.Merge));
+                break;
+
+            case "只抓取 fetch":
+                await RunGitOpAsync("抓取", () => _git.FetchAsync(_root));
+                break;
+        }
+    }
+
+    private async void OnSheetPushTapped(object? sender, EventArgs e)
+    {
+        if (!IsGitRepo) return;
+        await RunGitOpAsync("推送", () => _git.PushAsync(_root));
+    }
+
+    private async void OnSheetOpsTapped(object? sender, EventArgs e)
+    {
+        await CloseSheetAsync();
+        await OpenGitOpsAsync();
+    }
+
+    /// <summary>抽屉里的 Git 操作：执行 → 弹结果 → 刷新变更列表与分支名。</summary>
+    private async Task RunGitOpAsync(string title, Func<Task<GitOpResult>> operation)
+    {
+        IsLoading = true;
+        CommitButton.IsEnabled = false;
+
+        try
+        {
+            var result = await operation();
+            await this.SafeAlertAsync(result.Success ? title : $"{title}未完成", result.Message, "好");
+
+            ApplyRepoContext(_root);
+            await LoadAsync();
+            if (SheetOverlay.IsVisible) await RefreshChangesAsync();
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("git-op", ex);
+            await this.SafeAlertAsync(title, ex.Message, "好");
+        }
+        finally
+        {
+            IsLoading = false;
+            CommitButton.IsEnabled = true;
+        }
+    }
 
     /// <summary>查看 / 添加 / 修改 / 删除当前仓库的 origin。</summary>
     private async Task ManageRemoteAsync()

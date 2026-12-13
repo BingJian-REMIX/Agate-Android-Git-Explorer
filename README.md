@@ -66,7 +66,9 @@ Android 没有 `/etc/ssl/certs`，mbedTLS 不会自动找到根证书。`TlsBoot
 | 长按任意项 | 进入多选，顶部换成上下文栏（已选 N 项 · 全选 · 复制 · 移动 · 删除 · 重命名 · 压缩） |
 | 多选态短按 | 切换该项选中，全取消则自动退出多选 |
 | 复制 / 移动 | 写入应用内剪贴板，底部出现「粘贴到此处」，此时 FAB 自动上移让位 |
-| 右下 Git FAB | 底部滑出抽屉：全部 M/U/D 文件 + 复选框 + Commit Message + Commit & Push；角标显示变更数 |
+| 右下 Git FAB | 底部滑出抽屉：全部 M/U/D 文件 + 复选框 + Commit Message + Commit & Push；底部一排「拉取 / 推送 / 操作…」；角标显示变更数 |
+| 顶栏分支名 | 点一下进 Git 操作页：拉取（rebase/merge）、推送、rebase 冲突的继续/中止、分支切换与新建、最近提交、丢弃改动、撤销上次提交 |
+| 更多 → 克隆仓库… | 输入 HTTPS 地址 → 选父目录 → 克隆，进度显示在顶栏路径上，完成后自动切到新仓库 |
 | 右下 + FAB | 新建文件，支持 `docs/a.md` 直接建子目录 |
 
 实现要点：
@@ -86,7 +88,12 @@ Android 没有 `/etc/ssl/certs`，mbedTLS 不会自动找到根证书。`TlsBoot
 - `StageFile / UnstageFile` → 支持 `(repoRoot, relativePath)` 与绝对路径两种重载
 - `CommitPaths(repoRoot, message, paths, token?)` → 只提交勾选的文件
 - `DeleteFile(path)` / `FileOperations.*` → 删除、复制、移动、重命名、压缩
-- `CloneAsync(url, localPath, token?)`
+- `CloneAsync(url, localPath, IProgress<double>?)` → HTTPS 克隆，进度回调是百分比（不把原生库类型漏给界面层）
+- `FetchAsync / PullAsync(strategy) / PushAsync(force)` → 手动同步，返回 `GitOpResult`
+- `IsRebaseInProgress / ContinueRebaseAsync / AbortRebaseAsync` → rebase 冲突现场不收尾，交给用户决定继续还是中止
+- `ListBranches / CreateBranch / SwitchBranch / DeleteBranch` → 切远端分支时自动建同名本地分支并设上游
+- `GetHistory(max)` → 最近提交列表（拓扑 + 时间排序）
+- `DiscardChangesAsync / UndoLastCommitAsync` → reset --hard / reset --soft HEAD^
 - `CommitAndPush(repoPath, message, token?)` / `CommitAndPushAsync(...)`
 - `ProbeNativeLibrary()` → 原生库自检，返回 `libgit2 <ver> (sha ...)` 或异常原因
 
@@ -113,6 +120,7 @@ Agate/
 │  ├─ App.xaml(.cs) / MauiProgram.cs  应用入口与初始化
 │  ├─ Pages/                         各界面
 │  │   ├─ MainPage.xaml(.cs)          文件列表 + 多选栏 + FAB + Git 抽屉
+│  │   ├─ GitOpsPage.xaml(.cs)        Git 操作中心：拉取/推送/rebase/分支/历史/重置
 │  │   ├─ EditorPage.xaml(.cs)        编辑器（缩放 / Markdown 预览 / 源码）
 │  │   ├─ ArchivePreviewPage.xaml(.cs) 压缩包多层预览
 │  │   ├─ ImagePreviewPage / SvgPreviewPage(.xaml.cs)  图片 / SVG 查看
@@ -121,7 +129,7 @@ Agate/
 │  │   ├─ DiffPage(.xaml.cs)          变更 Diff
 │  │   └─ SettingsPage(.xaml.cs)      设置
 │  ├─ Services/                      业务服务
-│  │   ├─ GitService.cs               Clone / 状态 / Stage / Commit+Push / 原生库自检
+│  │   ├─ GitService.cs               Clone / 状态 / Stage / Commit+Push / 分支 / rebase / 原生库自检
 │  │   ├─ NativeGit.cs                git_libgit2_opts 的 P/Invoke
 │  │   ├─ FileOperations.cs           复制 / 移动 / 删除 / 重命名 / 压缩
 │  │   ├─ ArchiveService.cs           压缩包不解压列举（SharpCompress）

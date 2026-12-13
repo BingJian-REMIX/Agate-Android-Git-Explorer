@@ -6,6 +6,38 @@ namespace Agate.Services;
 /// <summary>一次 Commit + Push 的结果。Success=false 时 Message 为可直接展示给用户的错误说明。</summary>
 public sealed record CommitPushResult(bool Success, string Message, string? CommitSha = null);
 
+/// <summary>一次 Git 操作（fetch / pull / rebase / 分支…）的结果。</summary>
+public sealed record GitOpResult(bool Success, string Message)
+{
+    public static GitOpResult Ok(string message) => new(true, message);
+    public static GitOpResult Fail(string message) => new(false, message);
+}
+
+/// <summary>分支列表项。IsRemote=true 的条目是远端分支（形如 origin/main）。</summary>
+public sealed record BranchInfo(
+    string Name,
+    bool IsCurrent,
+    bool IsRemote,
+    string? Upstream,
+    string? TipSha,
+    string? TipSummary)
+{
+    public string TipShort => string.IsNullOrEmpty(TipSha) ? "—" : TipSha[..Math.Min(7, TipSha.Length)];
+    public string Subtitle => IsRemote ? $"remote · {TipShort}" : IsCurrent ? $"当前 · {TipShort}" : $"local · {TipShort}";
+}
+
+/// <summary>提交历史项。</summary>
+public sealed record CommitInfo(
+    string Sha,
+    string ShortSha,
+    string Summary,
+    string Author,
+    string When,
+    bool IsHead)
+{
+    public string Meta => $"{ShortSha} · {Author} · {When}";
+}
+
 /// <summary>推送前是否先拉取远端。</summary>
 public enum PullStrategy
 {
@@ -59,10 +91,12 @@ public sealed class GitService
 
     // ---------------------------------------------------------------- Clone
 
+    /// <param name="percentProgress">下载进度（0–100）。用 double 而不是 LibGit2Sharp 的 TransferProgress，
+    /// 这样界面层不必为了一个进度条去引用原生库类型。</param>
     public Task CloneAsync(
         string url,
         string localPath,
-        IProgress<TransferProgress>? progress = null,
+        IProgress<double>? percentProgress = null,
         CancellationToken ct = default)
         => Task.Run(async () =>
         {
@@ -79,8 +113,16 @@ public sealed class GitService
             var credential = await ResolveCredentialForUrlAsync(url);
             var options = new CloneOptions { Checkout = true };
             options.FetchOptions.CredentialsProvider = CreateCredentialProvider(credential);
-            if (progress is not null)
-                options.FetchOptions.OnTransferProgress = p => { progress.Report(p); return true; };
+
+            if (percentProgress is not null)
+            {
+                options.FetchOptions.OnTransferProgress = p =>
+                {
+                    if (p.TotalObjects > 0)
+                        percentProgress.Report(p.ReceivedObjects * 100.0 / p.TotalObjects);
+                    return true;
+                };
+            }
 
             Repository.Clone(url, target, options);
         }, ct);
@@ -417,7 +459,8 @@ public sealed class GitService
 
         if (message.Contains("non-fast-forward", StringComparison.OrdinalIgnoreCase) ||
             message.Contains("rejected", StringComparison.OrdinalIgnoreCase))
-            return "远端有你本地没有的提交。可把推送策略改成「先拉取（rebase）」再推，或手动强制推送。";
+            return "远端有你本地没有的提交。先拉取（rebase）再推送：点顶栏分支名进「Git 操作」，" +
+                   "或在设置里把「推送前先拉取」改成 rebase。";
 
         return message;
     }
@@ -500,6 +543,531 @@ public sealed class GitService
                      ?? throw new InvalidOperationException("仓库没有 origin 远程");
 
         repo.Network.Push(remote, $"refs/heads/{head.FriendlyName}:refs/heads/{head.FriendlyName}", options);
+    }
+
+    // ------------------------------------------------- 手动同步：fetch / pull / push
+
+    public const string NoOriginHint = "仓库没有 origin 远程。请先到「更多 → 远程仓库…」配置地址。";
+
+    /// <summary>只抓取远端更新，不动工作区、不动 HEAD。动手前先看看远端有什么。</summary>
+    public Task<GitOpResult> FetchAsync(string repoRoot, CancellationToken ct = default)
+        => Task.Run(async () =>
+        {
+            var root = RepoPath.NormalizeAbsolute(repoRoot);
+            if (!IsRepository(root)) return GitOpResult.Fail($"不是有效的 Git 仓库：{root}");
+
+            var credential = await ResolveCredentialAsync(root, null);
+            using var repo = new Repository(root);
+
+            var remote = repo.Network.Remotes["origin"];
+            if (remote is null) return GitOpResult.Fail(NoOriginHint);
+
+            try
+            {
+                FetchRemote(repo, remote, CreateCredentialProvider(credential));
+                var behind = CountBehind(repo);
+                return GitOpResult.Ok(behind > 0
+                    ? $"已抓取远端更新，当前分支落后 {behind} 个提交"
+                    : "已抓取远端更新，当前分支已是最新");
+            }
+            catch (Exception ex) when (IsGitError(ex))
+            {
+                return GitOpResult.Fail(ExplainPushError(ex.Message));
+            }
+        }, ct);
+
+    /// <summary>
+    /// 拉取远端并合入当前分支。Rebase 需要干净的工作区，冲突时**保留现场**（不像自动推送那样回滚），
+    /// 让用户可以解决冲突后「继续 rebase」或「中止 rebase」。
+    /// </summary>
+    public Task<GitOpResult> PullAsync(
+        string repoRoot,
+        PullStrategy strategy = PullStrategy.Rebase,
+        CancellationToken ct = default)
+        => Task.Run(async () =>
+        {
+            var root = RepoPath.NormalizeAbsolute(repoRoot);
+            if (!IsRepository(root)) return GitOpResult.Fail($"不是有效的 Git 仓库：{root}");
+            if (strategy == PullStrategy.None) strategy = PullStrategy.Rebase;
+
+            var credential = await ResolveCredentialAsync(root, null);
+            using var repo = new Repository(root);
+
+            var head = repo.Head;
+            if (head.Tip is null) return GitOpResult.Fail("当前分支还没有任何提交");
+            if (head.TrackedBranch is null)
+                return GitOpResult.Fail("当前分支没有上游分支。先推送一次即可自动建立跟踪，或到「分支」里从远端分支创建。");
+
+            var remote = repo.Network.Remotes[head.TrackedBranch.RemoteName ?? "origin"];
+            if (remote is null) return GitOpResult.Fail(NoOriginHint);
+
+            try
+            {
+                FetchRemote(repo, remote, CreateCredentialProvider(credential));
+
+                if (IsRebaseOperation(repo.Info.CurrentOperation))
+                    return GitOpResult.Fail("上一次 rebase 还没结束。先「继续 rebase」或「中止 rebase」。");
+
+                if (strategy == PullStrategy.Rebase && repo.RetrieveStatus(new StatusOptions()).IsDirty)
+                    return GitOpResult.Fail("工作区有未提交的改动，rebase 需要干净的工作区。请先提交，或到「操作」里丢弃这些改动。");
+
+                var signature = EnsureSignature(repo);
+                var upstreamTip = head.TrackedBranch.Tip;
+                if (upstreamTip is null) return GitOpResult.Ok("上游分支还没有提交，无需拉取");
+                if (head.Tip.Sha == upstreamTip.Sha) return GitOpResult.Ok("已经是最新的");
+
+                if (strategy == PullStrategy.Merge)
+                {
+                    var merged = repo.Merge(head.TrackedBranch, signature, new MergeOptions());
+                    return merged.Status switch
+                    {
+                        MergeStatus.UpToDate => GitOpResult.Ok("已经是最新的"),
+                        MergeStatus.FastForward => GitOpResult.Ok("已快进到远端最新提交"),
+                        MergeStatus.NonFastForward => GitOpResult.Ok("已生成合并提交"),
+                        MergeStatus.Conflicts => GitOpResult.Fail(
+                            $"合并时有 {CountConflicts(repo)} 个文件冲突。在文件列表里编辑解决并「暂存」后，直接提交即可完成这次合并。"),
+                        _ => GitOpResult.Ok($"合并完成（{merged.Status}）")
+                    };
+                }
+
+                var rebase = repo.Rebase.Start(
+                    head, head.TrackedBranch, null,
+                    new Identity(signature.Name, signature.Email),
+                    new RebaseOptions());
+
+                if (rebase.Status == RebaseStatus.Complete)
+                    return GitOpResult.Ok("rebase 完成，已跟上远端");
+
+                // 冲突：不收尾，把现场留给用户
+                return GitOpResult.Fail(
+                    $"rebase 停在 {rebase.CompletedStepCount}/{rebase.TotalStepCount} 步，{CountConflicts(repo)} 个文件冲突。" +
+                    "解决并暂存冲突文件后点「继续 rebase」；也可以「中止 rebase」回到原状。");
+            }
+            catch (Exception ex) when (IsGitError(ex))
+            {
+                return GitOpResult.Fail(ExplainPushError(ex.Message));
+            }
+        }, ct);
+
+    /// <summary>手动推送当前分支。force=true 用本地历史覆盖远端同名分支。</summary>
+    public Task<GitOpResult> PushAsync(string repoRoot, bool force = false, CancellationToken ct = default)
+        => Task.Run(async () =>
+        {
+            var root = RepoPath.NormalizeAbsolute(repoRoot);
+            if (!IsRepository(root)) return GitOpResult.Fail($"不是有效的 Git 仓库：{root}");
+
+            var credential = await ResolveCredentialAsync(root, null);
+            using var repo = new Repository(root);
+
+            if (repo.Head.Tip is null) return GitOpResult.Fail("当前分支还没有任何提交");
+
+            try
+            {
+                PushHead(repo, CreateCredentialProvider(credential), force);
+                return GitOpResult.Ok(force ? "已强制推送（远端分支已被覆盖）" : $"已推送 {repo.Head.FriendlyName}");
+            }
+            catch (Exception ex) when (IsGitError(ex))
+            {
+                return GitOpResult.Fail(ExplainPushError(ex.Message));
+            }
+        }, ct);
+
+    // ------------------------------------------------------------ rebase 现场控制
+
+    /// <summary>当前仓库是否有未收尾的 rebase（冲突停住或交互式中途）。</summary>
+    public bool IsRebaseInProgress(string repoRoot)
+    {
+        var root = RepoPath.NormalizeAbsolute(repoRoot);
+        if (!IsRepository(root)) return false;
+
+        try
+        {
+            using var repo = new Repository(root);
+            return IsRebaseOperation(repo.Info.CurrentOperation);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("git-rebase-state", ex);
+            return false;
+        }
+    }
+
+    /// <summary>解决冲突并暂存后继续 rebase。</summary>
+    public Task<GitOpResult> ContinueRebaseAsync(string repoRoot, CancellationToken ct = default)
+        => Task.Run(() =>
+        {
+            var root = RepoPath.NormalizeAbsolute(repoRoot);
+            using var repo = new Repository(root);
+
+            if (!IsRebaseOperation(repo.Info.CurrentOperation))
+                return GitOpResult.Fail("当前没有进行中的 rebase");
+
+            var conflicts = CountConflicts(repo);
+            if (conflicts > 0)
+                return GitOpResult.Fail($"还有 {conflicts} 个文件处于冲突状态。编辑它们并「暂存」后再继续。");
+
+            try
+            {
+                var signature = EnsureSignature(repo);
+                var result = repo.Rebase.Continue(
+                    new Identity(signature.Name, signature.Email),
+                    new RebaseOptions());
+
+                if (result.Status == RebaseStatus.Complete) return GitOpResult.Ok("rebase 已完成");
+                if (result.Status == RebaseStatus.Stop) return GitOpResult.Ok("rebase 已停下，等待你的下一步操作");
+
+                return GitOpResult.Fail(
+                    $"又遇到 {CountConflicts(repo)} 个冲突文件（{result.CompletedStepCount}/{result.TotalStepCount}）。处理后再继续。");
+            }
+            catch (Exception ex) when (IsGitError(ex))
+            {
+                return GitOpResult.Fail(ExplainPushError(ex.Message));
+            }
+        }, ct);
+
+    /// <summary>中止 rebase，回到 rebase 开始前的状态。</summary>
+    public Task<GitOpResult> AbortRebaseAsync(string repoRoot, CancellationToken ct = default)
+        => Task.Run(() =>
+        {
+            var root = RepoPath.NormalizeAbsolute(repoRoot);
+            using var repo = new Repository(root);
+
+            if (!IsRebaseOperation(repo.Info.CurrentOperation))
+                return GitOpResult.Fail("当前没有进行中的 rebase");
+
+            try
+            {
+                repo.Rebase.Abort();
+                return GitOpResult.Ok("已中止 rebase，分支回到原状");
+            }
+            catch (Exception ex) when (IsGitError(ex))
+            {
+                return GitOpResult.Fail(ex.Message);
+            }
+        }, ct);
+
+    // ---------------------------------------------------------------- 分支
+
+    public Task<IReadOnlyList<BranchInfo>> ListBranchesAsync(string repoRoot, CancellationToken ct = default)
+        => Task.Run(() => ListBranches(repoRoot), ct);
+
+    public IReadOnlyList<BranchInfo> ListBranches(string repoRoot)
+    {
+        var root = RepoPath.NormalizeAbsolute(repoRoot);
+        if (!IsRepository(root)) return Array.Empty<BranchInfo>();
+
+        using var repo = new Repository(root);
+
+        BranchInfo Describe(Branch b) => new(
+            b.FriendlyName,
+            b.IsCurrentRepositoryHead,
+            b.IsRemote,
+            b.TrackedBranch?.FriendlyName,
+            b.Tip?.Sha,
+            b.Tip?.MessageShort);
+
+        // 本地分支在前，远端分支在后：常用的一定在上面
+        return repo.Branches.Where(b => !b.IsRemote).Select(Describe)
+            .Concat(repo.Branches.Where(b => b.IsRemote).Select(Describe))
+            .ToList();
+    }
+
+    /// <summary>新建分支（默认基于当前 HEAD），可选立即切换过去。</summary>
+    public Task<GitOpResult> CreateBranchAsync(string repoRoot, string name, bool switchTo = true, CancellationToken ct = default)
+        => Task.Run(() => CreateBranch(repoRoot, name, switchTo), ct);
+
+    public GitOpResult CreateBranch(string repoRoot, string name, bool switchTo = true)
+    {
+        var root = RepoPath.NormalizeAbsolute(repoRoot);
+        using var repo = new Repository(root);
+
+        name = (name ?? string.Empty).Trim();
+        if (!IsValidBranchName(name))
+            return GitOpResult.Fail("分支名不合法：不能为空，不能含空格或 ~ ^ : ? * [ \\ ，也不能以 - 开头。");
+        if (repo.Branches[name] is not null) return GitOpResult.Fail($"分支 {name} 已存在");
+
+        var tip = repo.Head.Tip;
+        if (tip is null) return GitOpResult.Fail("当前分支还没有提交，无法创建新分支");
+
+        // 用 Branches.Add 而不是 Repository.CreateBranch：前者在 LibGit2Sharp 里更稳定，
+        // 不依赖 Repository 上的便捷重载。
+        var branch = repo.Branches.Add(name, tip);
+        if (!switchTo) return GitOpResult.Ok($"已创建分支 {name}");
+
+        try
+        {
+            Commands.Checkout(repo, branch);
+            return GitOpResult.Ok($"已创建并切换到 {name}");
+        }
+        catch (Exception ex) when (IsGitError(ex))
+        {
+            return GitOpResult.Fail($"分支已创建，但切换失败：{ex.Message}");
+        }
+    }
+
+    /// <summary>切换分支。选中远端分支时自动建一个同名本地分支并设置上游。</summary>
+    public Task<GitOpResult> SwitchBranchAsync(string repoRoot, string name, CancellationToken ct = default)
+        => Task.Run(() => SwitchBranch(repoRoot, name), ct);
+
+    public GitOpResult SwitchBranch(string repoRoot, string name)
+    {
+        var root = RepoPath.NormalizeAbsolute(repoRoot);
+        using var repo = new Repository(root);
+
+        var branch = repo.Branches[name];
+        if (branch is null) return GitOpResult.Fail($"找不到分支 {name}");
+        if (branch.IsCurrentRepositoryHead) return GitOpResult.Ok($"已经在 {name} 上");
+
+        try
+        {
+            if (!branch.IsRemote)
+            {
+                Commands.Checkout(repo, branch);
+                return GitOpResult.Ok($"已切换到 {name}");
+            }
+
+            // origin/feature → feature 的本地分支
+            var localName = branch.FriendlyName;
+            var slash = localName.IndexOf('/');
+            if (slash >= 0) localName = localName[(slash + 1)..];
+
+            var existing = repo.Branches[localName];
+            if (existing is not null)
+            {
+                Commands.Checkout(repo, existing);
+                return GitOpResult.Ok($"已切换到本地分支 {localName}");
+            }
+
+            if (branch.Tip is null) return GitOpResult.Fail("远端分支还没有任何提交");
+
+            var created = repo.Branches.Add(localName, branch.Tip);
+            repo.Branches.Update(created, b => b.TrackedBranch = branch.CanonicalName);
+            Commands.Checkout(repo, created);
+            return GitOpResult.Ok($"已从 {branch.FriendlyName} 创建并切换到 {localName}");
+        }
+        catch (CheckoutConflictException)
+        {
+            return GitOpResult.Fail("工作区有未提交的改动与目标分支冲突，请先提交或丢弃这些改动。");
+        }
+        catch (Exception ex) when (IsGitError(ex))
+        {
+            return GitOpResult.Fail(ex.Message);
+        }
+    }
+
+    public Task<GitOpResult> DeleteBranchAsync(string repoRoot, string name, CancellationToken ct = default)
+        => Task.Run(() => DeleteBranch(repoRoot, name), ct);
+
+    public GitOpResult DeleteBranch(string repoRoot, string name)
+    {
+        var root = RepoPath.NormalizeAbsolute(repoRoot);
+        using var repo = new Repository(root);
+
+        var branch = repo.Branches[name];
+        if (branch is null) return GitOpResult.Fail($"找不到分支 {name}");
+        if (branch.IsRemote) return GitOpResult.Fail("只能删本地分支；远端分支请到代码托管平台上删除。");
+        if (branch.IsCurrentRepositoryHead) return GitOpResult.Fail("不能删除当前所在的分支，先切到别的分支再删。");
+
+        try
+        {
+            repo.Branches.Remove(branch);
+            return GitOpResult.Ok($"已删除分支 {name}");
+        }
+        catch (Exception ex) when (IsGitError(ex))
+        {
+            return GitOpResult.Fail($"删除失败：{ex.Message}");
+        }
+    }
+
+    // ---------------------------------------------------------------- 历史 / 重置
+
+    public Task<IReadOnlyList<CommitInfo>> GetHistoryAsync(string repoRoot, int max = 60, CancellationToken ct = default)
+        => Task.Run(() => GetHistory(repoRoot, max), ct);
+
+    public IReadOnlyList<CommitInfo> GetHistory(string repoRoot, int max = 60)
+    {
+        var root = RepoPath.NormalizeAbsolute(repoRoot);
+        if (!IsRepository(root)) return Array.Empty<CommitInfo>();
+
+        using var repo = new Repository(root);
+        var tip = repo.Head.Tip;
+        if (tip is null) return Array.Empty<CommitInfo>();
+
+        var filter = new CommitFilter
+        {
+            IncludeReachableFrom = repo.Head,
+            SortBy = CommitSortStrategies.Topological | CommitSortStrategies.Time
+        };
+
+        return repo.Commits.QueryBy(filter)
+            .Take(max)
+            .Select(c => new CommitInfo(
+                c.Sha,
+                c.Sha[..7],
+                Trim(c.MessageShort),
+                c.Author.Name,
+                c.Author.When.LocalDateTime.ToString("MM-dd HH:mm"),
+                c.Sha == tip.Sha))
+            .ToList();
+    }
+
+    /// <summary>丢弃所有未提交的改动（reset --hard）。未跟踪的新文件保留，避免误删用户刚放进去的东西。</summary>
+    public Task<GitOpResult> DiscardChangesAsync(string repoRoot, CancellationToken ct = default)
+        => Task.Run(() =>
+        {
+            var root = RepoPath.NormalizeAbsolute(repoRoot);
+            using var repo = new Repository(root);
+
+            var tip = repo.Head.Tip;
+            if (tip is null) return GitOpResult.Fail("当前分支还没有提交，没有可回退的版本");
+
+            try
+            {
+                repo.Reset(ResetMode.Hard, tip);
+                return GitOpResult.Ok("已丢弃所有未提交的改动（未跟踪的新文件保留）");
+            }
+            catch (Exception ex) when (IsGitError(ex))
+            {
+                return GitOpResult.Fail(ex.Message);
+            }
+        }, ct);
+
+    /// <summary>撤销最近一次提交，改动退回暂存区（reset --soft HEAD^）。</summary>
+    public Task<GitOpResult> UndoLastCommitAsync(string repoRoot, CancellationToken ct = default)
+        => Task.Run(() =>
+        {
+            var root = RepoPath.NormalizeAbsolute(repoRoot);
+            using var repo = new Repository(root);
+
+            var tip = repo.Head.Tip;
+            if (tip is null) return GitOpResult.Fail("当前分支还没有提交");
+            var parent = tip.Parents.FirstOrDefault();
+            if (parent is null) return GitOpResult.Fail("这是分支上的第一个提交，无法撤销");
+
+            try
+            {
+                var summary = Trim(tip.MessageShort);
+                repo.Reset(ResetMode.Soft, parent);
+                return GitOpResult.Ok($"已撤销 {tip.Sha[..7]}「{summary}」，改动回到暂存区");
+            }
+            catch (Exception ex) when (IsGitError(ex))
+            {
+                return GitOpResult.Fail(ex.Message);
+            }
+        }, ct);
+
+    // ---------------------------------------------------------------- 内部工具
+
+    private static void FetchRemote(
+        Repository repo,
+        Remote remote,
+        LibGit2Sharp.Handlers.CredentialsHandler credentials)
+    {
+        Commands.Fetch(
+            repo,
+            remote.Name,
+            remote.FetchRefSpecs.Select(spec => spec.Specification),
+            new FetchOptions { CredentialsProvider = credentials },
+            "agate: fetch");
+    }
+
+    /// <summary>当前分支比上游落后多少个提交；算不出来时返回 -1。</summary>
+    private static int CountBehind(Repository repo)
+    {
+        try
+        {
+            var head = repo.Head;
+            var upstream = head.TrackedBranch?.Tip;
+            if (head.Tip is null || upstream is null) return -1;
+
+            var divergence = repo.ObjectDatabase.CalculateHistoryDivergence(head.Tip, upstream);
+            return divergence.BehindBy ?? -1;
+        }
+        catch (Exception)
+        {
+            return -1;
+        }
+    }
+
+    private static int CountConflicts(Repository repo)
+    {
+        try
+        {
+            var status = repo.RetrieveStatus(new StatusOptions { IncludeUntracked = false });
+            return status.Count(entry => (entry.State & FileStatus.Conflicted) != 0);
+        }
+        catch (Exception)
+        {
+            return 0;
+        }
+    }
+
+    private static bool IsRebaseOperation(CurrentOperation operation)
+        => operation is CurrentOperation.Rebase
+            or CurrentOperation.RebaseInteractive
+            or CurrentOperation.RebaseMerge
+            or CurrentOperation.ApplyMailboxOrRebase;
+
+    private static bool IsGitError(Exception ex)
+        => ex is LibGit2SharpException or InvalidOperationException
+            or CheckoutConflictException or ArgumentException;
+
+    private static string Trim(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return "(无提交信息)";
+        var one = text.Replace('\r', ' ').Replace('\n', ' ').Trim();
+        return one.Length <= 80 ? one : one[..79] + "…";
+    }
+
+    private static bool IsValidBranchName(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return false;
+        if (name.StartsWith("-", StringComparison.Ordinal)) return false;
+        if (name.Contains("..", StringComparison.Ordinal)) return false;
+        if (name.EndsWith("/", StringComparison.Ordinal) || name.StartsWith("/", StringComparison.Ordinal)) return false;
+
+        foreach (var c in name)
+        {
+            if (char.IsWhiteSpace(c)) return false;
+            if ("~^:?*[\\".IndexOf(c) >= 0) return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>把 Clone 的常见失败翻成中文（权限、网络、目标非空）。</summary>
+    public static string ExplainCloneError(string message, string target)
+    {
+        if (message.Contains("authentication", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("401", StringComparison.Ordinal) ||
+            message.Contains("403", StringComparison.Ordinal) ||
+            message.Contains("credentials", StringComparison.OrdinalIgnoreCase))
+            return "认证失败。私有仓库请到「设置 → Token 管理」添加对应平台的有效 Token（勾选仓库读取权限）。";
+
+        if (message.Contains("not found", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("404", StringComparison.Ordinal))
+            return "仓库不存在或没有访问权限。请检查地址拼写，私有仓库还要确认 Token 有该仓库的权限。";
+
+        if (message.Contains("not empty", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("already exists", StringComparison.OrdinalIgnoreCase))
+            return $"目标目录非空或已存在：{target}\n请换一个空目录，或把已有目录改名后再试。";
+
+        if (message.Contains("resolve host", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("failed to connect", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("timed out", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("Could not resolve", StringComparison.OrdinalIgnoreCase))
+            return "网络不通。确认能访问该代码托管平台（部分网络环境需要代理），再重试。";
+
+        if (message.Contains("Permission denied", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("EACCES", StringComparison.Ordinal) ||
+            message.Contains("denied", StringComparison.OrdinalIgnoreCase))
+            return $"没有写入权限，无法在以下位置创建仓库：{target}\n手机存储根目录需要「所有文件访问」权限；Android/data 需要 Shizuku。";
+
+        if (message.Contains("space", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("No space left", StringComparison.OrdinalIgnoreCase))
+            return "存储空间不足，无法完成克隆。";
+
+        return message;
     }
 
     // ---------------------------------------------------------------- Helpers
