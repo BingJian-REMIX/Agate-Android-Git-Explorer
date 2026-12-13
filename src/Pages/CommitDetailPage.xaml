@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:local="clr-namespace:Agate"
+             xmlns:svc="clr-namespace:Agate.Services"
+             x:Class="Agate.CommitDetailPage"
+             x:DataType="local:CommitDetailPage"
+             NavigationPage.HasNavigationBar="False"
+             BackgroundColor="{AppThemeBinding Light=#F7F8FC, Dark=#07090F}">
+
+    <Grid RowDefinitions="Auto,*">
+
+        <!-- 顶栏 -->
+        <Grid Grid.Row="0" ColumnDefinitions="40,*,Auto" ColumnSpacing="10"
+              Padding="{OnPlatform Default='16,18,16,10', Android='16,44,16,10'}">
+
+            <Border WidthRequest="32" HeightRequest="32"
+                    BackgroundColor="{AppThemeBinding Light=#FFFFFF, Dark=#10131C}"
+                    Stroke="{AppThemeBinding Light=#DCE1EC, Dark=#1E2434}" StrokeThickness="1"
+                    VerticalOptions="Center">
+                <Border.StrokeShape>
+                    <RoundRectangle CornerRadius="10" />
+                </Border.StrokeShape>
+                <Border.GestureRecognizers>
+                    <TapGestureRecognizer Tapped="OnBackTapped" />
+                </Border.GestureRecognizers>
+                <Image Source="{AppThemeBinding Light=arrow_left_light, Dark=arrow_left}"
+                       WidthRequest="18" HeightRequest="18" InputTransparent="True"
+                       HorizontalOptions="Center" VerticalOptions="Center" />
+            </Border>
+
+            <VerticalStackLayout Grid.Column="1" Spacing="3" VerticalOptions="Center">
+                <Label x:Name="ShaLabel" Text="—" FontSize="14" FontAttributes="Bold"
+                       TextColor="{AppThemeBinding Light=#14161F, Dark=#E9ECF5}" />
+                <Label Text="提交详情" FontSize="10"
+                       TextColor="{AppThemeBinding Light=#9AA1B2, Dark=#4C5468}" />
+            </VerticalStackLayout>
+
+            <Label Grid.Column="2" x:Name="FileCountLabel" Text="" FontSize="10" VerticalOptions="Center"
+                   TextColor="{AppThemeBinding Light=#9AA1B2, Dark=#4C5468}" />
+        </Grid>
+
+        <ScrollView Grid.Row="1">
+            <VerticalStackLayout Padding="16,4,16,32" Spacing="14">
+
+                <!-- 提交信息 -->
+                <Border BackgroundColor="{AppThemeBinding Light=#FFFFFF, Dark=#10131C}"
+                        Stroke="{AppThemeBinding Light=#DCE1EC, Dark=#1E2434}" StrokeThickness="1"
+                        Padding="14,14">
+                    <Border.StrokeShape>
+                        <RoundRectangle CornerRadius="16" />
+                    </Border.StrokeShape>
+
+                    <VerticalStackLayout Spacing="6">
+                        <Label x:Name="SummaryLabel" Text="" FontSize="15" FontAttributes="Bold"
+                               LineBreakMode="WordWrap"
+                               TextColor="{AppThemeBinding Light=#14161F, Dark=#E9ECF5}" />
+                        <Label x:Name="MessageLabel" Text="" FontSize="12" LineBreakMode="WordWrap"
+                               TextColor="{AppThemeBinding Light=#5F6779, Dark=#8B94A8}" />
+                        <Label x:Name="MetaLabel" Text="" FontSize="10" LineBreakMode="WordWrap"
+                               TextColor="{AppThemeBinding Light=#9AA1B2, Dark=#4C5468}" />
+                    </VerticalStackLayout>
+                </Border>
+
+                <!-- 变更文件 -->
+                <Border BackgroundColor="{AppThemeBinding Light=#FFFFFF, Dark=#10131C}"
+                        Stroke="{AppThemeBinding Light=#DCE1EC, Dark=#1E2434}" StrokeThickness="1"
+                        Padding="14,14">
+                    <Border.StrokeShape>
+                        <RoundRectangle CornerRadius="16" />
+                    </Border.StrokeShape>
+
+                    <VerticalStackLayout Spacing="4">
+                        <Label Text="变更文件" FontSize="12" FontAttributes="Bold"
+                               TextColor="{AppThemeBinding Light=#14161F, Dark=#E9ECF5}" />
+
+                        <VerticalStackLayout BindableLayout.ItemsSource="{Binding Files}" Spacing="0">
+                            <BindableLayout.ItemTemplate>
+                                <DataTemplate x:DataType="svc:CommitFileChange">
+                                    <Grid ColumnDefinitions="24,*,Auto" ColumnSpacing="8" Padding="0,10">
+                                        <Grid.GestureRecognizers>
+                                            <TapGestureRecognizer Tapped="OnFileTapped" />
+                                        </Grid.GestureRecognizers>
+
+                                        <Border WidthRequest="22" HeightRequest="22" StrokeThickness="0"
+                                                VerticalOptions="Center"
+                                                BackgroundColor="{AppThemeBinding Light=#EFF1F7, Dark=#161A26}">
+                                            <Border.StrokeShape>
+                                                <RoundRectangle CornerRadius="6" />
+                                            </Border.StrokeShape>
+                                            <Label Text="{Binding Letter}" FontSize="10" FontAttributes="Bold"
+                                                   HorizontalOptions="Center" VerticalOptions="Center"
+                                                   TextColor="{AppThemeBinding Light=#5F6779, Dark=#8B94A8}" />
+                                        </Border>
+
+                                        <Label Grid.Column="1" Text="{Binding Display}" FontSize="12"
+                                               VerticalOptions="Center"
+                                               LineBreakMode="MiddleTruncation"
+                                               TextColor="{AppThemeBinding Light=#14161F, Dark=#E9ECF5}" />
+
+                                        <Label Grid.Column="2" Text="›" FontSize="16" VerticalOptions="Center"
+                                               TextColor="{AppThemeBinding Light=#9AA1B2, Dark=#4C5468}" />
+                                    </Grid>
+                                </DataTemplate>
+                            </BindableLayout.ItemTemplate>
+                        </VerticalStackLayout>
+
+                        <Label x:Name="FilesEmptyLabel" IsVisible="False" Text="没有文件变更"
+                               FontSize="12" Margin="0,6"
+                               TextColor="{AppThemeBinding Light=#9AA1B2, Dark=#4C5468}" />
+                    </VerticalStackLayout>
+                </Border>
+
+            </VerticalStackLayout>
+        </ScrollView>
+    </Grid>
+</ContentPage>

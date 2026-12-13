@@ -340,8 +340,8 @@
 
             <Border x:Name="SheetPanel"
                     VerticalOptions="End"
-                    HeightRequest="560"
-                    TranslationY="600"
+                    HeightRequest="600"
+                    TranslationY="640"
                     StrokeThickness="0"
                     BackgroundColor="{AppThemeBinding Light=#FFFFFF, Dark=#0D1018}">
                 <Border.StrokeShape>
@@ -411,7 +411,7 @@
                             BackgroundColor="{AppThemeBinding Light=#EFF1F7, Dark=#0B0E16}"
                             Stroke="{AppThemeBinding Light=#DCE1EC, Dark=#1E2434}"
                             StrokeThickness="1"
-                            Padding="12,0">
+                            Padding="14,6">
                         <Border.StrokeShape>
                             <RoundRectangle CornerRadius="12" />
                         </Border.StrokeShape>
@@ -420,8 +420,8 @@
                                PlaceholderColor="{AppThemeBinding Light=#9AA1B2, Dark=#4C5468}"
                                TextColor="{AppThemeBinding Light=#14161F, Dark=#E9ECF5}"
                                BackgroundColor="Transparent"
-                               FontSize="14"
-                               HeightRequest="42"
+                               FontSize="15"
+                               HeightRequest="52"
                                ReturnType="Done"
                                Completed="OnCommitClicked" />
                     </Border>

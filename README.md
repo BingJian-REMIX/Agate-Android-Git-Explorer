@@ -68,6 +68,7 @@ Android 没有 `/etc/ssl/certs`，mbedTLS 不会自动找到根证书。`TlsBoot
 | 复制 / 移动 | 写入应用内剪贴板，底部出现「粘贴到此处」，此时 FAB 自动上移让位 |
 | 右下 Git FAB | 底部滑出抽屉：全部 M/U/D 文件 + 复选框 + Commit Message + Commit & Push；底部一排「拉取 / 推送 / 操作…」；角标显示变更数 |
 | 顶栏分支名 | 点一下进 Git 操作页：拉取（rebase/merge）、推送、rebase 冲突的继续/中止、分支切换与新建、最近提交、丢弃改动、撤销上次提交 |
+| 更多 → 提交历史… | 完整提交历史，每批 60 条滚到底自动续；点某条进详情看该次提交改了哪些文件，再点文件看这次提交的 diff |
 | 更多 → 克隆仓库… | 输入 HTTPS 地址 → 选父目录 → 克隆，进度显示在顶栏路径上，完成后自动切到新仓库 |
 | 右下 + FAB | 新建文件，支持 `docs/a.md` 直接建子目录 |
 
@@ -92,7 +93,9 @@ Android 没有 `/etc/ssl/certs`，mbedTLS 不会自动找到根证书。`TlsBoot
 - `FetchAsync / PullAsync(strategy) / PushAsync(force)` → 手动同步，返回 `GitOpResult`
 - `IsRebaseInProgress / ContinueRebaseAsync / AbortRebaseAsync` → rebase 冲突现场不收尾，交给用户决定继续还是中止
 - `ListBranches / CreateBranch / SwitchBranch / DeleteBranch` → 切远端分支时自动建同名本地分支并设上游
-- `GetHistory(max)` → 最近提交列表（拓扑 + 时间排序）
+- `GetHistory(take, skip)` → 最近提交列表（拓扑 + 时间排序，skip 供分页续取）
+- `GetCommitDetail(sha)` → 提交元信息 + 文件变更清单（`CommitDetail` / `CommitFileChange`，字母 A/M/D/R/C/T）
+- `GetCommitFileDiff(sha, path)` → 单次提交对单个文件的 patch（二进制返回 null）
 - `DiscardChangesAsync / UndoLastCommitAsync` → reset --hard / reset --soft HEAD^
 - `CommitAndPush(repoPath, message, token?)` / `CommitAndPushAsync(...)`
 - `ProbeNativeLibrary()` → 原生库自检，返回 `libgit2 <ver> (sha ...)` 或异常原因
@@ -121,6 +124,8 @@ Agate/
 │  ├─ Pages/                         各界面
 │  │   ├─ MainPage.xaml(.cs)          文件列表 + 多选栏 + FAB + Git 抽屉
 │  │   ├─ GitOpsPage.xaml(.cs)        Git 操作中心：拉取/推送/rebase/分支/历史/重置
+│  │   ├─ CommitHistoryPage.xaml(.cs)  完整提交历史（分页续取）
+│  │   ├─ CommitDetailPage.xaml(.cs)   单次提交：message + 文件清单 + 该次 diff
 │  │   ├─ EditorPage.xaml(.cs)        编辑器（缩放 / Markdown 预览 / 源码）
 │  │   ├─ ArchivePreviewPage.xaml(.cs) 压缩包多层预览
 │  │   ├─ ImagePreviewPage / SvgPreviewPage(.xaml.cs)  图片 / SVG 查看

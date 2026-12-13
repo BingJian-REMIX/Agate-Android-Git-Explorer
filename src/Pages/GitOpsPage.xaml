@@ -167,9 +167,16 @@
                         <Grid ColumnDefinitions="*,Auto">
                             <Label Text="最近提交" FontSize="12" FontAttributes="Bold" VerticalOptions="Center"
                                    TextColor="{AppThemeBinding Light=#14161F, Dark=#E9ECF5}" />
-                            <Label x:Name="HistoryCountLabel" Grid.Column="1" Text="" FontSize="10"
-                                   VerticalOptions="Center"
-                                   TextColor="{AppThemeBinding Light=#9AA1B2, Dark=#4C5468}" />
+                            <HorizontalStackLayout Grid.Column="1" Spacing="8" VerticalOptions="Center">
+                                <Label x:Name="HistoryCountLabel" Text="" FontSize="10"
+                                       TextColor="{AppThemeBinding Light=#9AA1B2, Dark=#4C5468}" />
+                                <Label Text="全部 ›" FontSize="10"
+                                       TextColor="{AppThemeBinding Light=#5B4BE0, Dark=#7C5CFF}">
+                                    <Label.GestureRecognizers>
+                                        <TapGestureRecognizer Tapped="OnAllHistoryTapped" />
+                                    </Label.GestureRecognizers>
+                                </Label>
+                            </HorizontalStackLayout>
                         </Grid>
 
                         <VerticalStackLayout BindableLayout.ItemsSource="{Binding Commits}" Spacing="0">

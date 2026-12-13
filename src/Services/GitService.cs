@@ -38,6 +38,25 @@ public sealed record CommitInfo(
     public string Meta => $"{ShortSha} · {Author} · {When}";
 }
 
+/// <summary>某次提交里的单个文件变更。Letter 沿用 git 的 A/M/D/R/C/T。</summary>
+public sealed record CommitFileChange(string Path, string Letter, string? OldPath)
+{
+    public string Display => string.IsNullOrEmpty(OldPath) || OldPath == Path
+        ? Path
+        : $"{OldPath} → {Path}";
+}
+
+/// <summary>提交详情：元信息 + 该提交改动的文件清单。</summary>
+public sealed record CommitDetail(
+    string Sha,
+    string ShortSha,
+    string Summary,
+    string Message,
+    string Author,
+    string AuthorEmail,
+    string When,
+    IReadOnlyList<CommitFileChange> Files);
+
 /// <summary>推送前是否先拉取远端。</summary>
 public enum PullStrategy
 {
@@ -881,10 +900,12 @@ public sealed class GitService
 
     // ---------------------------------------------------------------- 历史 / 重置
 
-    public Task<IReadOnlyList<CommitInfo>> GetHistoryAsync(string repoRoot, int max = 60, CancellationToken ct = default)
-        => Task.Run(() => GetHistory(repoRoot, max), ct);
+    public Task<IReadOnlyList<CommitInfo>> GetHistoryAsync(string repoRoot, int take = 60, int skip = 0, CancellationToken ct = default)
+        => Task.Run(() => GetHistory(repoRoot, take, skip), ct);
 
-    public IReadOnlyList<CommitInfo> GetHistory(string repoRoot, int max = 60)
+    /// <param name="take">这一批取多少条。</param>
+    /// <param name="skip">跳过多少条（历史页「加载更多」用）。</param>
+    public IReadOnlyList<CommitInfo> GetHistory(string repoRoot, int take = 60, int skip = 0)
     {
         var root = RepoPath.NormalizeAbsolute(repoRoot);
         if (!IsRepository(root)) return Array.Empty<CommitInfo>();
@@ -900,7 +921,8 @@ public sealed class GitService
         };
 
         return repo.Commits.QueryBy(filter)
-            .Take(max)
+            .Skip(Math.Max(0, skip))
+            .Take(Math.Max(1, take))
             .Select(c => new CommitInfo(
                 c.Sha,
                 c.Sha[..7],
@@ -910,6 +932,68 @@ public sealed class GitService
                 c.Sha == tip.Sha))
             .ToList();
     }
+
+    // ------------------------------------------------------- 单次提交的详情 / diff
+
+    public Task<CommitDetail?> GetCommitDetailAsync(string repoRoot, string sha, CancellationToken ct = default)
+        => Task.Run(() => GetCommitDetail(repoRoot, sha), ct);
+
+    public CommitDetail? GetCommitDetail(string repoRoot, string sha)
+    {
+        var root = RepoPath.NormalizeAbsolute(repoRoot);
+        if (!IsRepository(root)) return null;
+
+        using var repo = new Repository(root);
+        if (repo.Lookup<Commit>(sha) is not { } commit) return null;
+
+        // 根提交没有 parent，用 null 树对比相当于"全部新增"
+        var parentTree = commit.Parents.FirstOrDefault()?.Tree;
+        var changes = repo.Diff.Compare<TreeChanges>(parentTree, commit.Tree);
+
+        var files = changes
+            .OrderBy(c => c.Path, StringComparer.OrdinalIgnoreCase)
+            .Select(c => new CommitFileChange(c.Path, LetterOf(c.Status), c.OldPath))
+            .ToList();
+
+        return new CommitDetail(
+            commit.Sha,
+            commit.Sha[..7],
+            Trim(commit.MessageShort),
+            commit.Message?.Trim() ?? string.Empty,
+            commit.Author.Name,
+            commit.Author.Email,
+            commit.Author.When.LocalDateTime.ToString("yyyy-MM-dd HH:mm"),
+            files);
+    }
+
+    public Task<string?> GetCommitFileDiffAsync(string repoRoot, string sha, string path, CancellationToken ct = default)
+        => Task.Run(() => GetCommitFileDiff(repoRoot, sha, path), ct);
+
+    /// <summary>某次提交对某个文件的补丁文本。文件是二进制或没有文本差异时返回 null。</summary>
+    public string? GetCommitFileDiff(string repoRoot, string sha, string path)
+    {
+        var root = RepoPath.NormalizeAbsolute(repoRoot);
+        if (!IsRepository(root)) return null;
+
+        using var repo = new Repository(root);
+        if (repo.Lookup<Commit>(sha) is not { } commit) return null;
+
+        var parentTree = commit.Parents.FirstOrDefault()?.Tree;
+        var rel = RepoPath.NormalizeRelative(path);
+
+        var patch = repo.Diff.Compare<Patch>(parentTree, commit.Tree, new[] { rel });
+        return string.IsNullOrWhiteSpace(patch?.Content) ? null : patch.Content;
+    }
+
+    private static string LetterOf(ChangeKind kind) => kind switch
+    {
+        ChangeKind.Added => "A",
+        ChangeKind.Deleted => "D",
+        ChangeKind.Renamed => "R",
+        ChangeKind.Copied => "C",
+        ChangeKind.TypeChanged => "T",
+        _ => "M"
+    };
 
     /// <summary>丢弃所有未提交的改动（reset --hard）。未跟踪的新文件保留，避免误删用户刚放进去的东西。</summary>
     public Task<GitOpResult> DiscardChangesAsync(string repoRoot, CancellationToken ct = default)

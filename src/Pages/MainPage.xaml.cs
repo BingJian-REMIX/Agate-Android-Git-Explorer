@@ -889,6 +889,7 @@ public partial class MainPage : ContentPage
 
         if (IsGitRepo)
         {
+            actions.Add("提交历史…");
             actions.Add("Git 操作…");
             actions.Add("远程仓库…");
         }
@@ -922,6 +923,10 @@ public partial class MainPage : ContentPage
 
             case "Git 操作…":
                 await OpenGitOpsAsync();
+                break;
+
+            case "提交历史…":
+                if (IsGitRepo) await Navigation.PushAsync(new CommitHistoryPage(_root));
                 break;
 
             case "网络存储管理…":

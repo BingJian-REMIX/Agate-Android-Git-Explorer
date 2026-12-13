@@ -186,15 +186,22 @@ public partial class GitOpsPage : ContentPage
 
     // ---------------------------------------------------------------- 历史
 
+    private async void OnAllHistoryTapped(object? sender, TappedEventArgs e)
+        => await Navigation.PushAsync(new CommitHistoryPage(_repoRoot));
+
     private async void OnCommitTapped(object? sender, TappedEventArgs e)
     {
         if (sender is not BindableObject bindable || bindable.BindingContext is not CommitInfo commit) return;
 
         var choice = await DisplayActionSheetAsync($"{commit.ShortSha} · {commit.Summary}", "取消", null,
-            "复制完整 SHA", "复制提交信息");
+            "查看详情", "复制完整 SHA", "复制提交信息");
 
         switch (choice)
         {
+            case "查看详情":
+                await Navigation.PushAsync(new CommitDetailPage(_repoRoot, commit.Sha, commit.Summary));
+                break;
+
             case "复制完整 SHA":
                 await Clipboard.Default.SetTextAsync(commit.Sha);
                 await this.SafeAlertAsync("已复制", commit.Sha, "好");

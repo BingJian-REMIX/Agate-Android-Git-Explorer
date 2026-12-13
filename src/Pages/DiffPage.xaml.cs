@@ -5,13 +5,14 @@ namespace Agate;
 
 public partial class DiffPage : ContentPage
 {
-    public DiffPage(string title, string diffText)
+    /// <param name="subtitle">副标题：工作区 diff 用默认文案，提交历史里的 diff 传入"sha · 文件"。</param>
+    public DiffPage(string title, string diffText, string? subtitle = null)
     {
         InitializeComponent();
 
         Title = title;
         TitleLabel.Text = title;
-        MetaLabel.Text = "工作区改动（相对 HEAD）";
+        MetaLabel.Text = subtitle ?? "工作区改动（相对 HEAD）";
 
         View.Source = new HtmlWebViewSource { Html = BuildDiffHtml(diffText) };
     }
