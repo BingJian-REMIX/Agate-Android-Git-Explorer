@@ -581,8 +581,7 @@ public partial class MainPage : ContentPage
 
             if (item.IsDirectory)
             {
-                _relativePath = item.RelativePath;
-                await LoadAsync();
+                await NavigateToAsync(item.FullPath);
                 return;
             }
 
@@ -1803,11 +1802,70 @@ public partial class MainPage : ContentPage
 
     private async Task GoUpAsync()
     {
-        if (_relativePath.Length == 0) return;
+        // 先算出"上一级"的绝对路径，再交给统一入口——它会在需要时把浏览根
+        // 从手机存储切到仓库根（或反过来），否则从仓库退出去还会停在仓库视角。
+        if (_relativePath.Length > 0)
+        {
+            var index = _relativePath.LastIndexOf('/');
+            var parentRel = index < 0 ? string.Empty : _relativePath[..index];
 
-        var index = _relativePath.LastIndexOf('/');
-        _relativePath = index < 0 ? string.Empty : _relativePath[..index];
+            var parentAbs = parentRel.Length == 0
+                ? _root
+                : Path.Combine(_root, parentRel.Replace('/', Path.DirectorySeparatorChar));
+
+            await NavigateToAsync(parentAbs);
+            return;
+        }
+
+        // 已在根：只有"手机存储里的仓库根"允许再退一级（退成普通目录视图）
+        if (!_root.StartsWith(StorageAccess.ExternalRoot, StringComparison.Ordinal)) return;
+        if (string.Equals(_root, StorageAccess.ExternalRoot, StringComparison.Ordinal)) return;
+
+        var parent = Path.GetDirectoryName(_root);
+        if (string.IsNullOrEmpty(parent)) return;
+
+        await NavigateToAsync(parent);
+    }
+
+    /// <summary>
+    /// 按绝对路径切换视图：路径落在 Git 仓库里就把浏览根切到仓库根、相对路径设为仓库内路径；
+    /// 不在仓库里则退回手机存储根。从手机存储钻进仓库、从仓库退出去，都走这一处。
+    /// </summary>
+    private async Task NavigateToAsync(string absolutePath)
+    {
+        var abs = RepoPath.NormalizeAbsolute(absolutePath);
+        var repo = GitService.DiscoverRepository(abs);
+
+        if (repo is not null)
+        {
+            _root = repo;
+            _relativePath = RelativeOf(repo, abs);
+        }
+        else if (abs.StartsWith(StorageAccess.ExternalRoot, StringComparison.Ordinal))
+        {
+            _root = StorageAccess.ExternalRoot;
+            _relativePath = RelativeOf(StorageAccess.ExternalRoot, abs);
+        }
+        else
+        {
+            _root = abs;
+            _relativePath = string.Empty;
+        }
+
+        ApplyRepoContext(_root);
+
+        OnPropertyChanged(nameof(RootLabel));
+        OnPropertyChanged(nameof(ServerStatus));
         await LoadAsync();
+    }
+
+    /// <summary>full 相对 root 的仓库内路径（'/' 分隔；就是 root 本身时返回空串）。</summary>
+    private static string RelativeOf(string root, string full)
+    {
+        if (string.Equals(root, full, StringComparison.Ordinal)) return string.Empty;
+
+        var rel = Path.GetRelativePath(root, full).Replace('\\', '/').Trim('/');
+        return rel == "." ? string.Empty : rel;
     }
 
     protected override bool OnBackButtonPressed()
@@ -1824,7 +1882,11 @@ public partial class MainPage : ContentPage
             return true;
         }
 
-        if (_relativePath.Length == 0) return base.OnBackButtonPressed();
+        // 手机存储里的仓库根也能退一级（退成普通目录视图），不然只能退出 App
+        var canGoUpFromRoot = _root.StartsWith(StorageAccess.ExternalRoot, StringComparison.Ordinal)
+                              && !string.Equals(_root, StorageAccess.ExternalRoot, StringComparison.Ordinal);
+
+        if (_relativePath.Length == 0 && !canGoUpFromRoot) return base.OnBackButtonPressed();
 
         Dispatcher.Dispatch(() => _ = GoUpAsync());
         return true;
@@ -1974,7 +2036,7 @@ public partial class MainPage : ContentPage
             // 打开自定义书签
             var bookmark = custom.FirstOrDefault(b => b.Name == choice);
             if (bookmark is not null && Directory.Exists(bookmark.Path))
-                SwitchRoot(bookmark.Path);
+                await NavigateToAsync(bookmark.Path);
             return;
         }
 
@@ -1996,7 +2058,7 @@ public partial class MainPage : ContentPage
         // 内置书签
         var target = builtIn.FirstOrDefault(b => b.Name == choice);
         if (target is not null && Directory.Exists(target.Path))
-            SwitchRoot(target.Path);
+            await NavigateToAsync(target.Path);
         else if (target is not null)
             await this.SafeAlertAsync("目录不存在", target.Path, "好");
     }
