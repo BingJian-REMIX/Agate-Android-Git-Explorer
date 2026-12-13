@@ -45,9 +45,13 @@ public partial class CommitDetailPage : ContentPage
 
             ShaLabel.Text = detail.ShortSha;
             SummaryLabel.Text = detail.Summary;
-            MessageLabel.Text = string.IsNullOrWhiteSpace(detail.Message)
-                ? "(没有提交信息)"
-                : detail.Message;
+
+            // 单行提交（如 "init: seed test repo"）的 message 就是 summary，
+            // 原样再显示一遍等于同一句话出现两次。
+            var message = detail.Message ?? string.Empty;
+            var duplicate = message.Length == 0 || message.Trim() == detail.Summary.Trim();
+            MessageLabel.Text = duplicate ? string.Empty : message;
+            MessageLabel.IsVisible = !duplicate;
 
             MetaLabel.Text = string.IsNullOrWhiteSpace(detail.AuthorEmail)
                 ? $"{detail.Author} · {detail.When}"

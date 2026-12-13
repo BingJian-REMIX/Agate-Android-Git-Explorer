@@ -167,15 +167,16 @@
                         <Grid ColumnDefinitions="*,Auto">
                             <Label Text="最近提交" FontSize="12" FontAttributes="Bold" VerticalOptions="Center"
                                    TextColor="{AppThemeBinding Light=#14161F, Dark=#E9ECF5}" />
-                            <HorizontalStackLayout Grid.Column="1" Spacing="8" VerticalOptions="Center">
-                                <Label x:Name="HistoryCountLabel" Text="" FontSize="10"
+                            <HorizontalStackLayout Grid.Column="1" Spacing="4" VerticalOptions="Center">
+                                <Label x:Name="HistoryCountLabel" Text="" FontSize="10" VerticalOptions="Center"
                                        TextColor="{AppThemeBinding Light=#9AA1B2, Dark=#4C5468}" />
-                                <Label Text="全部 ›" FontSize="10"
-                                       TextColor="{AppThemeBinding Light=#5B4BE0, Dark=#7C5CFF}">
-                                    <Label.GestureRecognizers>
-                                        <TapGestureRecognizer Tapped="OnAllHistoryTapped" />
-                                    </Label.GestureRecognizers>
-                                </Label>
+                                <!-- 用 Button 而不是带 TapGesture 的 Label：Label 放在
+                                     HorizontalStackLayout 里时点击区不生效（实测），Button 才可靠 -->
+                                <Button Text="全部 ›" Clicked="OnAllHistoryClicked"
+                                        FontSize="10" HeightRequest="32" WidthRequest="68" Padding="0"
+                                        CornerRadius="9" BorderWidth="0"
+                                        BackgroundColor="{AppThemeBinding Light=#EEF0FF, Dark=#1A1B33}"
+                                        TextColor="{AppThemeBinding Light=#5B4BE0, Dark=#9C8BFF}" />
                             </HorizontalStackLayout>
                         </Grid>
 

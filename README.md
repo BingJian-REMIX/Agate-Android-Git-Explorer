@@ -22,7 +22,7 @@ dotnet build -f net10.0-android                 # 出 APK
 |---|---|
 | Windows 构建 / 运行 | 通过，0 警告 0 错误 |
 | Android 构建（arm64-v8a） | 通过，0 警告 0 错误 |
-| Android 运行期 Git | 原生库已自编并验证架构；**未在真机跑过**（无设备） |
+| Android 运行期 Git | 真机（Redmi / Android 15）已验证：status / log / diff / commit / **push / fetch / clone（HTTPS）** |
 
 ### Android 原生库：已用 NDK 自编
 
@@ -31,24 +31,43 @@ dotnet build -f net10.0-android                 # 出 APK
 - csproj 里用 `AgateDropForeignGit2` 这个 Target 在 `ResolvePackageAssets` 之后把 NuGet 的 `libgit2-5853918` 从 `NativeCopyLocalItems` / `RuntimeCopyLocalItems` 剔除，否则它会先占位（XA4301）
 - 真正的库来自 `src/Platforms/Android/libs/arm64-v8a/libgit2-5853918.so`（NDK r30 交叉编译）
 
-当前产物：libgit2 **1.9.1** + mbedTLS 2.28.9 静态链接，`e_machine=0xB7`，只依赖 `libc.so` / `libdl.so`，无 `GLIBC_` 符号。
+当前产物：libgit2 **1.8.6** + mbedTLS 2.28.9 静态链接，`e_machine=0xB7`，只依赖 `libm.so` / `libdl.so` / `libc.so`，无 `GLIBC_` 符号。
 
-复现编译（cmake 用 Android SDK 自带的那份，NDK 用 r30）：
+> **版本必须锁在 1.8.x**。LibGit2Sharp 0.32.0 是照 libgit2 **1.8.6** 的 ABI 编的；
+> 用 1.9.x 的原生库本地操作看着正常，但任何网络操作（push / fetch / clone）都会在
+> `git_proxy_options` 上撞结构体版本校验，报 `invalid version 0 on git_proxy_options`。
+
+复现编译（cmake/ninja 用 Android SDK 自带的那份，NDK 用 r30）：
 
 ```bash
-cmake -S libgit2-1.9.1 -B out-arm64 -G Ninja \
+NDK=$ANDROID_SDK/ndk/30.0.16248370
+
+# libgit2 1.8 把自己钉在 -std=c90，而 NDK r30 的系统头（linux/swab.h）用了 static inline，
+# 直接编会报 "unknown type name 'inline'"。先抬到 C99：
+sed -i 's/C_STANDARD 90/C_STANDARD 99/' $SRC/libgit2-1.8.6/src/libgit2/CMakeLists.txt
+sed -i 's/C_STANDARD 90/C_STANDARD 99/' $SRC/libgit2-1.8.6/src/util/CMakeLists.txt
+
+# 先编 mbedTLS 静态库（libmbedtls/libmbedx509/libmbedcrypto）
+cmake -S mbedtls-2.28.9 -B build-mbedtls -G Ninja \
+  -DCMAKE_TOOLCHAIN_FILE=$NDK/build/cmake/android.toolchain.cmake \
+  -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-24 \
+  -DCMAKE_BUILD_TYPE=Release -DENABLE_TESTING=OFF -DENABLE_PROGRAMS=OFF \
+  -DUSE_SHARED_MBEDTLS_LIBRARY=OFF -DUSE_STATIC_MBEDTLS_LIBRARY=ON
+cmake --build build-mbedtls --parallel 8
+
+cmake -S libgit2-1.8.6 -B out-arm64 -G Ninja \
   -DCMAKE_TOOLCHAIN_FILE=$NDK/build/cmake/android.toolchain.cmake \
   -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-24 \
   -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON \
   -DBUILD_TESTS=OFF -DBUILD_CLI=OFF -DBUILD_EXAMPLES=OFF \
   -DUSE_HTTPS=mbedTLS \
   -DMBEDTLS_INCLUDE_DIR=<mbedtls>/include \
-  -DMBEDTLS_LIBRARY=<build>/libmbedtls.a \
-  -DMBEDX509_LIBRARY=<build>/libmbedx509.a \
-  -DMBEDCRYPTO_LIBRARY=<build>/libmbedcrypto.a \
+  -DMBEDTLS_LIBRARY=build-mbedtls/library/libmbedtls.a \
+  -DMBEDX509_LIBRARY=build-mbedtls/library/libmbedx509.a \
+  -DMBEDCRYPTO_LIBRARY=build-mbedtls/library/libmbedcrypto.a \
   -DUSE_BUNDLED_ZLIB=ON
 cmake --build out-arm64 --parallel 8
-llvm-strip --strip-unneeded out-arm64/libgit2.so   # 7.8MB → 2.0MB
+llvm-strip --strip-unneeded out-arm64/libgit2.so   # 10.8MB → 2.2MB
 ```
 
 mbedTLS 3.6 的 tarball 缺 framework 子模块编不了，用 2.28.9。
@@ -78,6 +97,11 @@ Android 没有 `/etc/ssl/certs`，mbedTLS 不会自动找到根证书。`TlsBoot
 - **勾选即 stage**：抽屉里勾上就 `StageFile`、取消就 `UnstageFile`；Commit 走 `CommitPaths`，内部先 `Unstage("*")` 再按勾选重新 stage，保证未勾选的不会被顺带提交。
 - **压缩**：`System.IO.Compression`，目录按相对路径展开进 zip，不引第三方库。
 - **同名冲突**：复制/移动/压缩遇到同名一律追加 ` (n)`，不覆盖。
+- **Debug 必须关解释器**：Android 的 Debug 默认开解释器 + 分层编译。libgit2 的 `git_diff_foreach`
+  回调是 native→managed 委托，在解释器下会触发 Mono 断言 `Patch.PrintCallBack: Store local
+  stack type mismatch`，进程直接 SIGABRT（没有 managed 异常，logcat 里只有 abort message，
+  看起来像"点一下闪退"）。csproj 里 `UseInterpreter=false` +
+  `System.Runtime.TieredCompilation=false` 之后 diff / status 才稳定。
 
 ## API
 

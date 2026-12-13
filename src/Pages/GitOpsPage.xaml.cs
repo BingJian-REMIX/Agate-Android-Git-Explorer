@@ -186,7 +186,7 @@ public partial class GitOpsPage : ContentPage
 
     // ---------------------------------------------------------------- 历史
 
-    private async void OnAllHistoryTapped(object? sender, TappedEventArgs e)
+    private async void OnAllHistoryClicked(object? sender, EventArgs e)
         => await Navigation.PushAsync(new CommitHistoryPage(_repoRoot));
 
     private async void OnCommitTapped(object? sender, TappedEventArgs e)

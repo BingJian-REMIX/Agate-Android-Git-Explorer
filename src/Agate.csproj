@@ -43,6 +43,9 @@
 		<SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">24.0</SupportedOSPlatformVersion>
 		<SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">10.0.17763.0</SupportedOSPlatformVersion>
 		<TargetPlatformMinVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">10.0.17763.0</TargetPlatformMinVersion>
+
+		<!-- 见下方 ItemGroup 里的说明：Debug 关闭解释器，避免 libgit2 回调触发 Mono 断言 -->
+		<UseInterpreter Condition="'$(Configuration)' == 'Debug'">false</UseInterpreter>
 	</PropertyGroup>
 
 	<ItemGroup>
@@ -108,6 +111,12 @@
 	     IShizukuService/IRemoteProcess，provider 提供 binder 分发用的 ContentProvider。
 	     直接引用本地 AAR，避免每次构建都去 Maven 拉包。 -->
 	<ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">
+		<!-- Android 的 Debug 默认开解释器 + 分层编译。libgit2 的 git_diff_foreach 回调
+		     走 native→managed delegate，在解释器/分层补丁下会触发 Mono 断言
+		     "Patch.PrintCallBack: Store local stack type mismatch"，直接 SIGABRT（无 managed 异常）。
+		     关掉这两项，Debug 也走完整 JIT，diff / status 这类回调路径才稳定。 -->
+		<RuntimeHostConfigurationOption Include="System.Runtime.TieredCompilation" Value="false" Condition="'$(Configuration)' == 'Debug'" />
+
 		<AndroidLibrary Include="Platforms\Android\libs\shizuku-api-13.1.5.aar" />
 		<AndroidLibrary Include="Platforms\Android\libs\shizuku-aidl-13.1.5.aar" />
 		<AndroidLibrary Include="Platforms\Android\libs\shizuku-provider-13.1.5.aar" />
