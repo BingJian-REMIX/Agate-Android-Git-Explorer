@@ -6,7 +6,7 @@
 
 		<!-- 本机 Android 环境路径。换机器/交给别人时删掉这两行，改用 ANDROID_HOME / JAVA_HOME 环境变量。 -->
 		<AndroidSdkDirectory Condition="'$(AndroidSdkDirectory)' == ''">D:\AndroidSdk</AndroidSdkDirectory>
-		<JavaSdkDirectory Condition="'$(JavaSdkDirectory)' == ''">E:\VSstopmashanhi\JAVA 17</JavaSdkDirectory>
+		<JavaSdkDirectory Condition="'$(JavaSdkDirectory)' == ''">C:\Users\REMIX\AppData\Local\Programs\jdk-17\jdk-17.0.21.1+2</JavaSdkDirectory>
 
 		<OutputType>Exe</OutputType>
 		<RootNamespace>Agate</RootNamespace>
