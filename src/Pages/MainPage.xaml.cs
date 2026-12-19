@@ -635,8 +635,8 @@ public partial class MainPage : ContentPage
     }
 
     /// <summary>
-    /// 按扩展名分流：文本进编辑器、图片/svg 进预览、归档不解压预览、字体/媒体应用内预览、
-    /// 未知扩展名或没有扩展名则弹「打开方式」让用户决定。
+    /// 按后缀优先走内置预览：文本进编辑器、图片/svg 进预览、归档不解压预览、字体/媒体应用内预览；
+    /// 后缀不匹配任何内置类型（含无扩展名）则直接唤起系统原生应用选择器。
     /// </summary>
     private async Task DispatchOpenAsync(FileItem item)
     {
@@ -676,7 +676,8 @@ public partial class MainPage : ContentPage
                 break;
 
             default:
-                await ShowOpenWithAsync(item);
+                // 后缀不匹配内置类型：交给系统原生「打开方式」选择器
+                await OpenWithSystemAsync(item);
                 break;
         }
     }
@@ -746,13 +747,12 @@ public partial class MainPage : ContentPage
         await Navigation.PushAsync(new ImagePreviewPage(item, siblings));
     }
 
-    /// <summary>调起系统默认应用打开文件（「打开方式」弹窗的兜底项，也用于未知类型）。</summary>
+    /// <summary>唤起系统原生应用选择器打开文件（Click 不匹配后缀时的默认去向，也是长按菜单里的「系统打开」）。</summary>
     private async Task OpenWithSystemAsync(FileItem item)
     {
         try
         {
-            var fullPath = item.FullPath;
-            await Launcher.Default.OpenAsync(new OpenFileRequest(item.Name, new ReadOnlyFile(fullPath)));
+            await SystemFileOpener.OpenAsync(item.FullPath);
         }
         catch (Exception ex)
         {
