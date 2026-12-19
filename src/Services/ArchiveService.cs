@@ -162,6 +162,86 @@ public static class ArchiveService
     }
 
     /// <summary>
+    /// 按魔数探测文件是否为支持的压缩格式，返回对应的规范扩展名（如 ".zip"）；不是则返回 null。
+    /// 用于无后缀文件：先看内容再决定是否当压缩包展开。
+    /// </summary>
+    public static string? DetectArchiveExtension(string filePath)
+    {
+        Span<byte> head = stackalloc byte[512];
+        using var fs = File.OpenRead(filePath);
+        var read = 0;
+        while (read < head.Length)
+        {
+            var n = fs.Read(head[read..]);
+            if (n <= 0) break;
+            read += n;
+        }
+        return DetectArchiveExtension(head[..read]);
+    }
+
+    /// <summary>不落盘：直接读取归档内指定条目的头部字节来探测其是否为压缩格式。</summary>
+    public static string? DetectEntryArchiveExtension(string archivePath, string key)
+    {
+        using var archive = ArchiveFactory.Open(archivePath);
+        foreach (var entry in archive.Entries)
+        {
+            if (entry.IsDirectory) continue;
+            if (!string.Equals(entry.Key, key, StringComparison.Ordinal)) continue;
+
+            using var stream = entry.OpenEntryStream();
+            Span<byte> head = stackalloc byte[512];
+            var read = 0;
+            while (read < head.Length)
+            {
+                var n = stream.Read(head[read..]);
+                if (n <= 0) break;
+                read += n;
+            }
+            return DetectArchiveExtension(head[..read]);
+        }
+        return null;
+    }
+
+    private static string? DetectArchiveExtension(ReadOnlySpan<byte> head)
+    {
+        // ZIP（含空包 PK\x05\x06、分卷标记 PK\x07\x08；APK/JAR 同为 ZIP）
+        if (head.Length >= 4 && head[0] == 0x50 && head[1] == 0x4B &&
+            (head[2] == 0x03 || head[2] == 0x05 || head[2] == 0x07) &&
+            (head[3] == 0x04 || head[3] == 0x06 || head[3] == 0x08))
+            return ".zip";
+
+        // RAR 4/5：Rar!\x1A\x07
+        if (head.Length >= 7 && head[0] == 0x52 && head[1] == 0x61 && head[2] == 0x72 &&
+            head[3] == 0x21 && head[4] == 0x1A && head[5] == 0x07)
+            return ".rar";
+
+        // 7z：37 7A BC AF 27 1C
+        if (head.Length >= 6 && head[0] == 0x37 && head[1] == 0x7A && head[2] == 0xBC &&
+            head[3] == 0xAF && head[4] == 0x27 && head[5] == 0x1C)
+            return ".7z";
+
+        // GZIP：1F 8B
+        if (head.Length >= 2 && head[0] == 0x1F && head[1] == 0x8B)
+            return ".gz";
+
+        // BZIP2：BZh
+        if (head.Length >= 3 && head[0] == 0x42 && head[1] == 0x5A && head[2] == 0x68)
+            return ".bz2";
+
+        // XZ：FD 37 7A 58 5A 00
+        if (head.Length >= 6 && head[0] == 0xFD && head[1] == 0x37 && head[2] == 0x7A &&
+            head[3] == 0x58 && head[4] == 0x5A && head[5] == 0x00)
+            return ".xz";
+
+        // TAR：偏移 257 处 "ustar"
+        if (head.Length >= 262 && head[257] == (byte)'u' && head[258] == (byte)'s' &&
+            head[259] == (byte)'t' && head[260] == (byte)'a' && head[261] == (byte)'r')
+            return ".tar";
+
+        return null;
+    }
+
+    /// <summary>
     /// 仅抽出单个条目到指定路径（用于"不解压预览"内部文本/图片）：写到应用缓存目录，
     /// 不污染用户目录。key 为空时（gz 单文件）取归档内第一个文件条目。
     /// </summary>

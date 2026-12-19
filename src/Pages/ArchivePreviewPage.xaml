@@ -104,8 +104,9 @@
             </CollectionView.ItemTemplate>
         </CollectionView>
 
-        <!-- 底部：向当前压缩包目录塞入手机里的外部文件 -->
+        <!-- 底部：向当前压缩包目录塞入手机里的外部文件（嵌套包是缓存副本，不显示） -->
         <Grid Grid.Row="3"
+              IsVisible="{Binding CanEditInPlace}"
               Padding="14,8,14,14"
               ColumnDefinitions="*,Auto">
             <Border StrokeThickness="0"

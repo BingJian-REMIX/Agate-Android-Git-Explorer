@@ -14,10 +14,14 @@ namespace Agate;
 public partial class ArchivePreviewPage : ContentPage
 {
     private readonly FileItem _archive;
+    private readonly bool _nested;                 // 从外层压缩包里展开出来的嵌套压缩包（缓存副本，只读）
     private string _currentPath = string.Empty;   // 归档内当前文件夹，空串=根
 
-    /// <summary>仅 ZIP 支持包内流式编辑（重命名/删除/添加），其它格式走只读预览。</summary>
-    private bool IsZip => string.Equals(Path.GetExtension(_archive.FullPath), ".zip", StringComparison.OrdinalIgnoreCase);
+    /// <summary>仅 ZIP 支持包内流式编辑（重命名/删除/添加），其它格式与嵌套包走只读预览。</summary>
+    private bool IsZip => !_nested && string.Equals(Path.GetExtension(_archive.FullPath), ".zip", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>底部「添加外部文件」按钮是否显示：嵌套压缩包是缓存副本，改了也不会写回外层。</summary>
+    public bool CanEditInPlace => !_nested;
 
     /// <summary>长按条目触发的命令：弹出“重命名 / 删除”菜单。</summary>
     public ICommand LongPressCommand { get; }
@@ -37,11 +41,12 @@ public partial class ArchivePreviewPage : ContentPage
     public string ArchiveType { get; private set; } = "—";
     public string Summary { get; private set; } = "正在读取归档…";
 
-    public ArchivePreviewPage(FileItem archive)
+    public ArchivePreviewPage(FileItem archive, bool nested = false)
     {
         InitializeComponent();
 
         _archive = archive;
+        _nested = nested;
         Title = archive.Name;
         BindingContext = this;
 
@@ -129,10 +134,66 @@ public partial class ArchivePreviewPage : ContentPage
             return;
         }
 
+        // 嵌套压缩包：已知归档后缀直接展开；无后缀文件先按魔数探测，是压缩格式就优先继续展开
+        var isExtensionless = string.IsNullOrEmpty(Path.GetExtension(node.Name));
+        if (isExtensionless || FileKinds.Classify(node.Name) == FileKind.Archive)
+        {
+            if (await TryExpandNestedArchiveAsync(node, isExtensionless)) return;
+        }
+
         var kind = FileKinds.Classify(node.Name);
         if (kind == FileKind.Text) await PreviewTextEntryAsync(node);
         else if (kind == FileKind.Image) await PreviewImageEntryAsync(node);
         else await this.SafeAlertAsync("暂不支持预览", $"「{node.Name}」暂不支持应用内预览，请解压后再打开。", "好");
+    }
+
+    /// <summary>
+    /// 把归档内条目当作嵌套压缩包展开：抽到缓存目录后压入新的预览页。
+    /// sniff=true 表示条目无后缀：先读头部探测魔数，不是压缩格式返回 false 走原逻辑。
+    /// </summary>
+    private async Task<bool> TryExpandNestedArchiveAsync(ArchiveNode node, bool sniff)
+    {
+        string? dest = null;
+        Loading = true;
+        try
+        {
+            string? detected = null;
+            if (sniff)
+            {
+                detected = await Task.Run(() => ArchiveService.DetectEntryArchiveExtension(_archive.FullPath, node.Key));
+                if (detected is null) return false;
+            }
+
+            dest = sniff ? CachePathFor(node.Key) + detected : CachePathFor(node.Key);
+            await Task.Run(() => ArchiveService.ExtractEntryToPath(_archive.FullPath, node.Key, dest));
+
+            var nested = new FileItem
+            {
+                Name = node.Name,
+                FullPath = dest,
+                RelativePath = "nested:" + node.Key,
+                IsDirectory = false
+            };
+            await Navigation.PushAsync(new ArchivePreviewPage(nested, nested: true));
+            return true;
+        }
+        catch (Exception ex)
+        {
+            if (dest is not null)
+                try { if (File.Exists(dest)) File.Delete(dest); } catch { /* 缓存清理失败无所谓 */ }
+
+            if (!sniff)
+            {
+                AppLog.Error("archive-nested-preview", ex);
+                await this.SafeAlertAsync("无法展开压缩包", ex.Message, "好");
+                return true;
+            }
+            return false;   // 无后缀文件探测失败 / 读取失败：交回原来的类型分流
+        }
+        finally
+        {
+            Loading = false;
+        }
     }
 
     /// <summary>长按条目：弹出“重命名 / 删除”菜单（仅 ZIP 支持）。</summary>
@@ -144,7 +205,10 @@ public partial class ArchivePreviewPage : ContentPage
         {
             if (!IsZip)
             {
-                await this.SafeAlertAsync("不支持", "仅 ZIP 压缩包支持包内编辑（重命名 / 删除 / 添加）。RAR、7Z 等格式请先解压。", "好");
+                var msg = _nested
+                    ? "嵌套压缩包仅供浏览，改动不会写回外层压缩包。请先解压外层后再编辑。"
+                    : "仅 ZIP 压缩包支持包内编辑（重命名 / 删除 / 添加）。RAR、7Z 等格式请先解压。";
+                await this.SafeAlertAsync("不支持", msg, "好");
                 return;
             }
 
