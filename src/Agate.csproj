@@ -125,4 +125,9 @@
 		<AndroidJavaSource Include="Platforms\Android\ShizukuShell.java" />
 	</ItemGroup>
 
+	<!-- Release 签名配置：keystore 与密码放在仓库根 keys/（已 gitignore），本机存在才导入。
+	     换机器发布时需把 keys/agate-release.p12 与 keys/signing.props 一并带过去。 -->
+	<Import Project="$(MSBuildProjectDirectory)\..\keys\signing.props"
+	        Condition="Exists('$(MSBuildProjectDirectory)\..\keys\signing.props')" />
+
 </Project>
