@@ -159,7 +159,8 @@ public partial class ConsolePage : ContentPage
         _historyCursor = -1;
         if (string.IsNullOrWhiteSpace(line)) return;
 
-        _current.WriteOutput($"{_current.Cwd}> {line}\n");
+        var prompt = _current.Syntax == SyntaxMode.Cmd ? $"{_current.Cwd}> " : "$ ";
+        _current.WriteOutput(prompt + line + "\n");
         try
         {
             await _current.SendAsync(line);
@@ -295,11 +296,15 @@ public partial class ConsolePage : ContentPage
 
     private void AppendOutput(string text)
     {
-        OutputLabel.Text += text;
-        var limit = PerformanceService.IsLowPower ? LowPowerDisplayChars : MaxDisplayChars;
-        if (OutputLabel.Text.Length > limit)
-            OutputLabel.Text = OutputLabel.Text[^limit..];
+        // 单一数据源：从会话缓冲重绘，避免 Changed/Output 两个事件顺序交错导致重复行
+        RefreshOutputText();
+    }
 
+    private void RefreshOutputText()
+    {
+        var buffer = _current?.GetBuffer() ?? string.Empty;
+        var limit = PerformanceService.IsLowPower ? LowPowerDisplayChars : MaxDisplayChars;
+        OutputLabel.Text = buffer.Length > limit ? buffer[^limit..] : buffer;
         _ = OutputScroll.ScrollToAsync(OutputLabel, ScrollToPosition.End, false);
     }
 
@@ -308,10 +313,7 @@ public partial class ConsolePage : ContentPage
         if (_current is null) return;
         SyntaxButton.Text = _current.Syntax.ToString().ToLowerInvariant();
         CwdLabel.Text = $"{_current.Title} · {_current.Cwd}";
-        var buffer = _current.GetBuffer();
-        var limit = PerformanceService.IsLowPower ? LowPowerDisplayChars : MaxDisplayChars;
-        OutputLabel.Text = buffer.Length > limit ? buffer[^limit..] : buffer;
+        RefreshOutputText();
         RenderTabs();
-        _ = OutputScroll.ScrollToAsync(OutputLabel, ScrollToPosition.End, false);
     }
 }
