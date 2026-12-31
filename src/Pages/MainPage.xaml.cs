@@ -30,13 +30,13 @@ public partial class MainPage : ContentPage
 
     private IDispatcherTimer? _pressTimer;
     private bool _suppressNextTap;
-    private bool _animateItems;
+    private int _animateBudget;   // 每次目录加载最多播几条入场动画；低性能机为 0
 
     /// <summary>是否显示以 . 开头的隐藏文件。</summary>
     private bool _showHidden;
 
-    public ObservableCollection<FileItem> Items { get; } = new();
-    public ObservableCollection<FileItem> Changes { get; } = new();
+    public RangeObservableCollection<FileItem> Items { get; } = new();
+    public RangeObservableCollection<FileItem> Changes { get; } = new();
 
     public ICommand RefreshCommand { get; }
 
@@ -50,6 +50,21 @@ public partial class MainPage : ContentPage
         GitService.CredentialResolver = CredentialStore.ResolveAsync;
         AppSettings.ApplyPushPolicy();
         _ = CredentialStore.MigrateLegacyAsync();
+        ApplyPerformanceMode();
+    }
+
+    /// <summary>按性能档位开关 FAB 阴影；低性能机下不合成阴影。</summary>
+    private void ApplyPerformanceMode()
+    {
+        NewFab.Shadow = PerformanceService.IsLowPower
+            ? null
+            : new Shadow
+            {
+                Brush = new SolidColorBrush(Colors.Black),
+                Offset = new Point(0, 8),
+                Radius = 20,
+                Opacity = 0.4f
+            };
     }
 
     // ------------------------------------------------------------- 绑定属性
@@ -218,6 +233,7 @@ public partial class MainPage : ContentPage
     protected override async void OnAppearing()
     {
         base.OnAppearing();
+        ApplyPerformanceMode();   // 从设置页改完档位返回时立即生效
 
         // 从系统「所有文件访问权限」设置页返回时：拿到权限就自动切过去，
         // 不用用户再点一次按钮。
@@ -370,17 +386,24 @@ public partial class MainPage : ContentPage
 
         try
         {
-            // 优先用普通目录 API：部分机型（如本次实测）授予「所有文件访问」后可直接读写 Android/data。
-            // 只有真抛 UnauthorizedAccessException 时才回退到 Shizuku shell。
-            var items = IsGitRepo
-                ? await _git.GetChildrenAsync(_root, _relativePath)
-                : await FileOperations.ListAsync(_root, _relativePath, _showHidden);
+            IReadOnlyList<FileItem> items;
+            int? gitChangeCount = null;
 
-            // Git 视角列出来的也会包含 .git，需要统一按 showHidden 过滤一次
-            if (!_showHidden)
-                items = items.Where(i => !i.Name.StartsWith('.')).ToList();
+            if (IsGitRepo)
+            {
+                // 一次 status 扫描同时产出当前目录项与全仓库变更数，避免再扫第二遍
+                var listing = await _git.GetChildrenWithChangeCountAsync(_root, _relativePath);
+                items = listing.Items;
+                gitChangeCount = listing.ChangeCount;
+                if (!_showHidden)
+                    items = items.Where(i => !i.Name.StartsWith('.')).ToList();
+            }
+            else
+            {
+                items = await FileOperations.ListAsync(_root, _relativePath, _showHidden);
+            }
 
-            ApplyItems(items);
+            ApplyItems(items, gitChangeCount);
         }
         catch (UnauthorizedAccessException)
         {
@@ -425,24 +448,18 @@ public partial class MainPage : ContentPage
         }
     }
 
-    /// <summary>把一批文件项灌进列表并刷新路径/角标。抽出来是为了本地枚举与 shell 枚举共用。</summary>
-    private void ApplyItems(IReadOnlyList<FileItem> items)
+    /// <summary>一次性替换列表数据并刷新路径/角标。抽出来是为了本地枚举与 shell 枚举共用。</summary>
+    private void ApplyItems(IReadOnlyList<FileItem> items, int? gitChangeCount = null)
     {
-        // 只有真正换目录/刷新时才播放入场动画；
-        // 滚动复用触发的 Loaded 会在窗口期内被 _animateItems 挡掉，避免来回闪。
-        _animateItems = true;
+        // 常规机只给首屏前几条播入场动画；低性能机完全关闭，滚动复用不再逐行重播。
+        _animateBudget = PerformanceService.IsLowPower ? 0 : Math.Min(8, items.Count);
 
-        Items.Clear();
-        foreach (var item in items) Items.Add(item);
+        Items.ReplaceWith(items);
 
         CurrentPath = _relativePath.Length == 0 ? RootLabel : "/" + _relativePath;
         NotifySelectionChanged();
 
-        _ = Task.Delay(1200).ContinueWith(_ =>
-            MainThread.BeginInvokeOnMainThread(() => _animateItems = false));
-        // 角标只影响一个数字，别让它拖慢目录切换：列表先出来，变更数稍后补上。
-        if (IsGitRepo) _ = RefreshChangeCountAsync();
-        else ChangeCount = 0;
+        ChangeCount = gitChangeCount ?? 0;
     }
 
     /// <summary>通过 Shizuku 的 shell 通道列目录（用于 Android/data、Android/obb）。</summary>
@@ -516,21 +533,22 @@ public partial class MainPage : ContentPage
         return false;
     }
 
-    /// <summary>列表项入场：从下方 14px 淡入，按索引错开，像文件"掉"进来。</summary>
+    /// <summary>列表项入场：常规机仅首屏前 8 条淡入；低性能机直接跳过。</summary>
     private async void OnItemLoaded(object? sender, EventArgs e)
     {
-        if (!_animateItems) return;
+        if (_animateBudget <= 0 || PerformanceService.IsLowPower) return;
         if (sender is not VisualElement view || view.BindingContext is not FileItem item) return;
 
         var index = Items.IndexOf(item);
-        if (index < 0) return;
+        if (index < 0 || index >= 8) return;
+        Interlocked.Decrement(ref _animateBudget);
 
         view.Opacity = 0;
         view.TranslationY = 14;
 
         try
         {
-            await Task.Delay(Math.Min(index, 10) * 34);
+            await Task.Delay(index * 28);
 
             await Task.WhenAll(
                 view.FadeToAsync(1, 190, Easing.CubicOut),
@@ -541,19 +559,6 @@ public partial class MainPage : ContentPage
             AppLog.Error("item-anim", ex);
             view.Opacity = 1;
             view.TranslationY = 0;
-        }
-    }
-
-    private async Task RefreshChangeCountAsync()
-    {
-        try
-        {
-            var changes = await _git.GetWorkingChangesAsync(_root);
-            ChangeCount = changes.Count;
-        }
-        catch (Exception ex)
-        {
-            AppLog.Error("change-count", ex);
         }
     }
 
@@ -2061,6 +2066,16 @@ public partial class MainPage : ContentPage
 
     private async Task OpenSheetAsync()
     {
+        // 低性能机：直接显示，省掉全屏叠层淡入 + 抽屉位移动画
+        if (PerformanceService.IsLowPower)
+        {
+            SheetOverlay.Opacity = 1;
+            SheetPanel.TranslationY = 0;
+            SheetOverlay.IsVisible = true;
+            await RefreshChangesAsync();
+            return;
+        }
+
         var height = SheetPanel.Height > 0 ? SheetPanel.Height : 520;
 
         // 顺序很关键：先把它摆到屏幕外并设为透明，再显示，然后等布局跑完一帧才启动动画。
@@ -2084,6 +2099,12 @@ public partial class MainPage : ContentPage
     {
         if (!SheetOverlay.IsVisible) return;
 
+        if (PerformanceService.IsLowPower)
+        {
+            SheetOverlay.IsVisible = false;
+            return;
+        }
+
         var height = SheetPanel.Height > 0 ? SheetPanel.Height : 520;
 
         await Task.WhenAll(
@@ -2101,16 +2122,17 @@ public partial class MainPage : ContentPage
         {
             var changes = await _git.GetWorkingChangesAsync(_root);
 
-            // 批量填充时别把每一行都当成用户手动勾选去 stage
+            // 批量填充时别把每一行都当成用户手动勾选去 stage，也别发 N 次集合通知
             _suppressStage = true;
-            Changes.Clear();
-            foreach (var change in changes)
+            var rows = changes.Select(change =>
             {
                 change.IsSelected = true;
-                Changes.Add(change);
-            }
+                return change;
+            }).ToList();
+            Changes.ReplaceWith(rows);
             _suppressStage = false;
 
+            ChangeCount = Changes.Count;
             ChangeSummary = Changes.Count == 0 ? "工作区干净" : $"{Changes.Count} 个文件待提交";
         }
         catch (Exception ex)

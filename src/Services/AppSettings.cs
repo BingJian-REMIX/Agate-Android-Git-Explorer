@@ -70,6 +70,17 @@ public static class AppSettings
     public static void ApplyPushPolicy()
         => GitService.Policy = new GitPushPolicy(AutoPush, ForcePush, PullBeforePush);
 
+    // ---------------------------------------------------------------- 性能档位
+
+    private const string KeyPerfMode = "perf_mode";
+
+    /// <summary>auto（自动检测）/ low（低性能模式）/ full（完整效果）。</summary>
+    public static string PerformanceMode
+    {
+        get => PerformanceService.Mode;
+        set => PerformanceService.Mode = value;
+    }
+
     // ---------------------------------------------------------------- GitHub Token
 
     /// <summary>读 GitHub Token。SecureStorage 在部分设备上可能不可用，读失败返回 null 而非抛异常。</summary>

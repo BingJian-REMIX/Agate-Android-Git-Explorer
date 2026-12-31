@@ -158,6 +158,7 @@
                              RefreshColor="{AppThemeBinding Light=#5B4BE0, Dark=#7C5CFF}">
 
                     <CollectionView ItemsSource="{Binding Items}" SelectionMode="None"
+                                    ItemSizingStrategy="MeasureFirstItem"
                                     Scrolled="OnListScrolled">
                         <CollectionView.ItemTemplate>
                             <DataTemplate x:DataType="models:FileItem">
@@ -292,9 +293,7 @@
                         <Border.GestureRecognizers>
                             <TapGestureRecognizer Tapped="OnNewFabTapped" />
                         </Border.GestureRecognizers>
-                        <Border.Shadow>
-                            <Shadow Brush="#000000" Offset="0,8" Radius="20" Opacity="0.4" />
-                        </Border.Shadow>
+                        <!-- 阴影由代码按低性能机档位设置：低端机上关掉以省每帧合成 -->
                         <Label Text="+" FontSize="28" InputTransparent="True"
                                TextColor="{AppThemeBinding Light=#14161F, Dark=#E9ECF5}"
                                HorizontalOptions="Center" VerticalOptions="Center" />

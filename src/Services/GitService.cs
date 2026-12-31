@@ -3,6 +3,11 @@ using Agate.Models;
 
 namespace Agate.Services;
 
+/// <summary>一层目录列表 + 同一次状态扫描得出的全仓库变更数（避免目录切换时扫两遍 status）。</summary>
+public sealed record RepoDirectoryListing(
+    IReadOnlyList<FileItem> Items,
+    int ChangeCount);
+
 /// <summary>一次 Commit + Push 的结果。Success=false 时 Message 为可直接展示给用户的错误说明。</summary>
 public sealed record CommitPushResult(bool Success, string Message, string? CommitSha = null);
 
@@ -155,10 +160,20 @@ public sealed class GitService
         CancellationToken ct = default)
         => Task.Run(() => GetChildren(repoRoot, relativePath), ct);
 
+    /// <summary>同一次 status 扫描同时产出目录项与变更计数，供界面一次性刷新。</summary>
+    public Task<RepoDirectoryListing> GetChildrenWithChangeCountAsync(
+        string repoRoot,
+        string relativePath = "",
+        CancellationToken ct = default)
+        => Task.Run(() => GetChildrenWithChangeCount(repoRoot, relativePath), ct);
+
     public IReadOnlyList<FileItem> GetFilesWithStatus(string repoPath)
         => GetChildren(repoPath, string.Empty);
 
     public IReadOnlyList<FileItem> GetChildren(string repoRoot, string relativePath = "")
+        => GetChildrenWithChangeCount(repoRoot, relativePath).Items;
+
+    public RepoDirectoryListing GetChildrenWithChangeCount(string repoRoot, string relativePath = "")
     {
         var root = RepoPath.NormalizeAbsolute(repoRoot);
         if (!IsRepository(root))
@@ -220,7 +235,7 @@ public sealed class GitService
             });
         }
 
-        return items;
+        return new RepoDirectoryListing(items, statusMap.Count);
     }
 
     // ------------------------------------------------ 工作区变更（Git 抽屉数据源）
@@ -1393,7 +1408,9 @@ public sealed class GitService
     {
         var map = new Dictionary<string, GitFileStatus>(StringComparer.Ordinal);
 
-        foreach (var entry in repo.RetrieveStatus(new StatusOptions { IncludeUntracked = true }))
+        // 与 GetWorkingChanges 使用同一套选项：展开未跟踪目录内的文件，
+        // 这样 statusMap.Count 就等于抽屉里的变更文件数，目录切换不必再全量扫第二遍。
+        foreach (var entry in repo.RetrieveStatus(new StatusOptions { IncludeUntracked = true, RecurseUntrackedDirs = true }))
         {
             var status = MapStatus(entry.State);
             if (status == GitFileStatus.Unmodified) continue;

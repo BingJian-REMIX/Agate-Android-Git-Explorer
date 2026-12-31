@@ -112,6 +112,25 @@
                 <Button Text="管理网络存储" Clicked="OnNetworkStorageClicked" Style="{StaticResource CtxButton}" />
             </VerticalStackLayout>
 
+            <!-- 性能档位 -->
+            <VerticalStackLayout Spacing="8">
+                <Label Text="性能档位" FontSize="13" FontAttributes="Bold"
+                       TextColor="{AppThemeBinding Light=#14161F, Dark=#E9ECF5}" />
+                <Label Text="低性能机模式会关闭列表动效、悬浮按钮阴影和抽屉过渡动画，减少低端设备滚动与目录切换卡顿；所有功能保持可用。"
+                       FontSize="11" TextColor="{AppThemeBinding Light=#9AA1B2, Dark=#4C5468}" />
+                <Picker x:Name="PerfPicker" SelectedIndexChanged="OnPerfModeChanged">
+                    <Picker.ItemsSource>
+                        <x:Array Type="{x:Type x:String}">
+                            <x:String>自动检测（推荐）</x:String>
+                            <x:String>开启低性能模式</x:String>
+                            <x:String>关闭低性能模式</x:String>
+                        </x:Array>
+                    </Picker.ItemsSource>
+                </Picker>
+                <Label x:Name="PerfStatusLabel" Text=""
+                       FontSize="11" TextColor="{AppThemeBinding Light=#5F6779, Dark=#8B94A8}" />
+            </VerticalStackLayout>
+
             <!-- 清理回收站 -->
             <VerticalStackLayout Spacing="8">
                 <Label Text="清理回收站" FontSize="13" FontAttributes="Bold"

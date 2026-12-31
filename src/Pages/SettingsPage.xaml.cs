@@ -20,6 +20,28 @@ public partial class SettingsPage : ContentPage
         AutoPushSwitch.IsToggled = AppSettings.AutoPush;
         ForcePushSwitch.IsToggled = AppSettings.ForcePush;
         PullPicker.SelectedIndex = (int)AppSettings.PullBeforePush;
+        PerfPicker.SelectedIndex = AppSettings.PerformanceMode switch
+        {
+            "low" => 1,
+            "full" => 2,
+            _ => 0
+        };
+        RefreshPerfStatus();
+    }
+
+    private void RefreshPerfStatus()
+        => PerfStatusLabel.Text = PerformanceService.Reason;
+
+    private void OnPerfModeChanged(object? sender, EventArgs e)
+    {
+        if (PerfPicker.SelectedIndex < 0) return;
+        AppSettings.PerformanceMode = PerfPicker.SelectedIndex switch
+        {
+            1 => "low",
+            2 => "full",
+            _ => "auto"
+        };
+        RefreshPerfStatus();
     }
 
     protected override async void OnAppearing()
