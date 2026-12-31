@@ -161,20 +161,19 @@ public partial class SettingsPage : ContentPage
 
     private async void OnClearTrashClicked(object? sender, EventArgs e)
     {
-        var trash = Path.Combine(FileSystem.AppDataDirectory, ".trash");
-        if (!Directory.Exists(trash))
+        if (!TrashService.Roots.Any(Directory.Exists))
         {
             await this.SafeAlertAsync("回收站为空", "没有需要清理的内容。", "好");
             return;
         }
 
         var confirmed = await this.SafeConfirmAsync("清理回收站",
-            "将删除沙盒回收站里的所有文件，此操作不可撤销。", "清理", "取消");
+            "将删除本应用回收站里的所有文件，此操作不可撤销。", "清理", "取消");
         if (!confirmed) return;
 
         try
         {
-            await Task.Run(() => Directory.Delete(trash, recursive: true));
+            await Task.Run(() => TrashService.Clear());
             await this.SafeAlertAsync("完成", "回收站已清空。", "好");
         }
         catch (Exception ex)

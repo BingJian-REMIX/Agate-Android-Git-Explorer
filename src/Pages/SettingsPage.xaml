@@ -116,7 +116,7 @@
             <VerticalStackLayout Spacing="8">
                 <Label Text="清理回收站" FontSize="13" FontAttributes="Bold"
                        TextColor="{AppThemeBinding Light=#14161F, Dark=#E9ECF5}" />
-                <Label Text="删除本应用在沙盒回收站里的文件，释放空间。此操作不可撤销。"
+                <Label Text="删除本应用回收站里的文件（含手机存储同卷回收站），释放空间。此操作不可撤销。"
                        FontSize="11" TextColor="{AppThemeBinding Light=#9AA1B2, Dark=#4C5468}" />
                 <Button Text="清理回收站" Clicked="OnClearTrashClicked" Style="{StaticResource CtxButton}" />
             </VerticalStackLayout>

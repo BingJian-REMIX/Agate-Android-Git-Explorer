@@ -364,24 +364,14 @@ public partial class MainPage : ContentPage
     {
         if (_root.Length == 0) return;
 
+        var absolutePath = string.IsNullOrEmpty(_relativePath)
+            ? _root
+            : Path.Combine(_root, _relativePath.Replace('/', Path.DirectorySeparatorChar));
+
         try
         {
-            var absolutePath = string.IsNullOrEmpty(_relativePath)
-                ? _root
-                : Path.Combine(_root, _relativePath.Replace('/', Path.DirectorySeparatorChar));
-
-            // Android/data、Android/obb 被系统封锁，普通目录 API 一定抛 EACCES。
-            // 有 Shizuku 就走它的 shell 身份列目录，没有则给安装/授权引导。
-            if (ShellAccess.IsRestricted(absolutePath))
-            {
-                if (!await EnsureShellReadyAsync()) return;
-
-                var shellItems = await ListViaShellAsync(absolutePath);
-                ApplyItems(shellItems);
-                return;
-            }
-
-            // 仓库根按 Git 视角列（带 M/U/D）；其他路径只按纯文件系统列
+            // 优先用普通目录 API：部分机型（如本次实测）授予「所有文件访问」后可直接读写 Android/data。
+            // 只有真抛 UnauthorizedAccessException 时才回退到 Shizuku shell。
             var items = IsGitRepo
                 ? await _git.GetChildrenAsync(_root, _relativePath)
                 : await FileOperations.ListAsync(_root, _relativePath, _showHidden);
@@ -394,7 +384,15 @@ public partial class MainPage : ContentPage
         }
         catch (UnauthorizedAccessException)
         {
-            // Android 11+ 硬限制：Android/data 与 Android/obb 对第三方应用一律拒绝，
+            // 直接枚举被拒：若目录落在 Android/data/obb 且 Shizuku 已就绪，改用 shell 列
+            if (ShellAccess.IsRestricted(absolutePath) && await ShellAccess.GetStateAsync() == ShellState.Ready)
+            {
+                var shellItems = await ListViaShellAsync(absolutePath);
+                ApplyItems(shellItems);
+                return;
+            }
+
+            // Android 11+ 硬限制：部分机型的 Android/data 与 Android/obb 对第三方应用拒绝，
             // 即使已授予 MANAGE_EXTERNAL_STORAGE，SAF 也不允许选择该目录。
             // 这里给准确解释，而不是把原始 .NET 异常当"读取失败"弹出来。
             var protectedDir = _relativePath.StartsWith("Android/data", StringComparison.OrdinalIgnoreCase)
@@ -592,14 +590,19 @@ public partial class MainPage : ContentPage
                 return;
             }
 
-            // 受系统封锁的目录：先让 shell 把文件复制到本应用可读的位置，再走原有预览路由
-            if (ShellAccess.IsRestricted(item.FullPath))
+            // 优先直接打开；只有读权限被拒、且 Shizuku 已就绪时，才让 shell 复制到本地再预览
+            try
             {
-                await OpenRestrictedFileAsync(item);
-                return;
+                await DispatchOpenAsync(item);
             }
-
-            await DispatchOpenAsync(item);
+            catch (UnauthorizedAccessException) when (ShellAccess.IsRestricted(item.FullPath))
+            {
+                if (await ShellAccess.GetStateAsync() == ShellState.Ready)
+                    await OpenRestrictedFileAsync(item);
+                else
+                    await this.SafeAlertAsync("无权限访问",
+                        "该文件所在目录受系统保护。可安装并授权 Shizuku 后再试。", "好");
+            }
         }
         catch (Exception ex)
         {
@@ -1568,9 +1571,10 @@ public partial class MainPage : ContentPage
 
         try
         {
-            await Task.Run(() =>
+            await Task.Run(async () =>
             {
-                foreach (var item in selected) MoveToTrash(item.FullPath);
+                foreach (var item in selected)
+                    await TrashService.MoveToTrashAsync(item.FullPath);
             });
         }
         catch (Exception ex)
@@ -1603,23 +1607,6 @@ public partial class MainPage : ContentPage
         }
 
         return false;
-    }
-
-    /// <summary>删除进沙盒回收站而不是直接物理删除，给「清理回收站」留数据源。</summary>
-    private static void MoveToTrash(string path)
-    {
-        var trash = Path.Combine(FileSystem.AppDataDirectory, ".trash");
-        Directory.CreateDirectory(trash);
-
-        var name = Path.GetFileName(path);
-        var target = Path.Combine(trash, name);
-
-        // 回收站里同名：追加时间戳
-        if (File.Exists(target) || Directory.Exists(target))
-            target = Path.Combine(trash, $"{Path.GetFileNameWithoutExtension(name)}-{DateTime.Now:HHmmss}{Path.GetExtension(name)}");
-
-        if (Directory.Exists(path)) Directory.Move(path, target);
-        else if (File.Exists(path)) File.Move(path, target);
     }
 
     private async void OnRenameTapped(object? sender, EventArgs e)

@@ -169,6 +169,7 @@ public static class ShellAccess
         return (code == 0, output.Trim());
     }
 
+
     /// <summary>清掉复制过来的临时文件。</summary>
     public static void CleanTemp()
     {
