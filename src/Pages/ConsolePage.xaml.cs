@@ -14,6 +14,8 @@ public partial class ConsolePage : ContentPage
 
     private readonly ConsoleSessionManager _manager;
     private ConsoleSession? _current;
+    private int _historyCursor = -1;
+    private string _draft = string.Empty;
 
     public ConsolePage(string initialCwd)
     {
@@ -32,6 +34,7 @@ public partial class ConsolePage : ContentPage
 
         _manager = new ConsoleSessionManager(DefaultBackendFactory.Create, history);
         CreateTab(initialCwd);
+        InputEntry.Loaded += (_, _) => AttachKeyboard();
     }
 
     protected override void OnAppearing()
@@ -153,6 +156,7 @@ public partial class ConsolePage : ContentPage
         if (_current is null) return;
         var line = InputEntry.Text;
         InputEntry.Text = string.Empty;
+        _historyCursor = -1;
         if (string.IsNullOrWhiteSpace(line)) return;
 
         _current.WriteOutput($"{_current.Cwd}> {line}\n");
@@ -170,6 +174,110 @@ public partial class ConsolePage : ContentPage
 
     private void OnHistoryClicked(object? sender, EventArgs e)
         => _ = ShowHistoryAsync();
+
+    // ---------------------------------------------------------------- 历史导航与补全
+
+    private void HistoryPrev()
+    {
+        var items = _manager.SharedHistory.Items;
+        if (items.Count == 0) return;
+        if (_historyCursor < 0) { _draft = InputEntry.Text ?? string.Empty; _historyCursor = items.Count; }
+        if (_historyCursor > 0)
+        {
+            _historyCursor--;
+            InputEntry.Text = items[_historyCursor];
+        }
+        InputEntry.CursorPosition = InputEntry.Text.Length;
+    }
+
+    private void HistoryNext()
+    {
+        var items = _manager.SharedHistory.Items;
+        if (_historyCursor < 0) return;
+        if (_historyCursor + 1 < items.Count)
+        {
+            _historyCursor++;
+            InputEntry.Text = items[_historyCursor];
+        }
+        else
+        {
+            _historyCursor = -1;
+            InputEntry.Text = _draft;
+        }
+        InputEntry.CursorPosition = InputEntry.Text.Length;
+    }
+
+    private void CompleteInput()
+    {
+        var text = InputEntry.Text ?? string.Empty;
+        var lastSpace = text.LastIndexOf(' ');
+        var prefix = lastSpace < 0 ? text : text[(lastSpace + 1)..];
+        var head = lastSpace < 0 ? string.Empty : text[..(lastSpace + 1)];
+
+        IEnumerable<string> candidates;
+        if (lastSpace < 0)
+        {
+            candidates = CmdBackend.BuiltinCommands
+                .Where(c => c.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+        }
+        else
+        {
+            try
+            {
+                candidates = Directory.EnumerateFileSystemEntries(_current?.Cwd ?? string.Empty)
+                    .Select(Path.GetFileName)
+                    .Where(n => n is not null && n.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                    .OfType<string>();
+            }
+            catch { candidates = Array.Empty<string>(); }
+        }
+
+        var list = candidates.OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToList();
+        if (list.Count == 1)
+        {
+            InputEntry.Text = head + list[0] + (lastSpace < 0 ? " " : string.Empty);
+            InputEntry.CursorPosition = InputEntry.Text.Length;
+        }
+        else if (list.Count > 1)
+        {
+            _current?.WriteLine(string.Join("    ", list));
+        }
+    }
+
+#if ANDROID
+    private void AttachKeyboard()
+    {
+        if (InputEntry.Handler?.PlatformView is Android.Widget.EditText edit)
+            edit.SetOnKeyListener(new ConsoleKeyListener(this));
+    }
+
+    private sealed class ConsoleKeyListener : Java.Lang.Object, Android.Views.View.IOnKeyListener
+    {
+        private readonly ConsolePage _page;
+        public ConsoleKeyListener(ConsolePage page) => _page = page;
+
+        public bool OnKey(Android.Views.View? v, Android.Views.Keycode keyCode, Android.Views.KeyEvent? e)
+        {
+            if (e is null || e.Action != Android.Views.KeyEventActions.Down) return false;
+            switch (keyCode)
+            {
+                case Android.Views.Keycode.DpadUp:
+                    _page.HistoryPrev();
+                    return true;
+                case Android.Views.Keycode.DpadDown:
+                    _page.HistoryNext();
+                    return true;
+                case Android.Views.Keycode.Tab:
+                    _page.CompleteInput();
+                    return true;
+                default:
+                    return false;
+            }
+        }
+    }
+#else
+    private void AttachKeyboard() { }
+#endif
 
     private async Task ShowHistoryAsync()
     {

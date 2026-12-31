@@ -144,6 +144,19 @@
                     <Switch x:Name="KeepHistorySwitch" Grid.Column="1" VerticalOptions="Center"
                             Toggled="OnKeepHistoryToggled" />
                 </Grid>
+                <Picker x:Name="PtyHostPicker" SelectedIndexChanged="OnPtyHostChanged">
+                    <Picker.ItemsSource>
+                        <x:Array Type="{x:Type x:String}">
+                            <x:String>自动选择（Shizuku 优先）</x:String>
+                            <x:String>Shizuku shell</x:String>
+                            <x:String>Termux PTY</x:String>
+                        </x:Array>
+                    </Picker.ItemsSource>
+                </Picker>
+                <Label x:Name="PtyStatusLabel" Text=""
+                       FontSize="11" TextColor="{AppThemeBinding Light=#5F6779, Dark=#8B94A8}" />
+                <Button Text="复制 Termux 桥脚本" Clicked="OnCopyBridgeScript"
+                        Style="{StaticResource CtxButton}" />
             </VerticalStackLayout>
 
             <!-- 清理回收站 -->

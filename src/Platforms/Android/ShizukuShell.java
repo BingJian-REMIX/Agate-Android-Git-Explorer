@@ -5,7 +5,11 @@ import android.os.ParcelFileDescriptor;
 
 import java.io.ByteArrayOutputStream;
 import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.io.OutputStream;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 import moe.shizuku.server.IRemoteProcess;
 import moe.shizuku.server.IShizukuService;
@@ -29,6 +33,8 @@ public final class ShizukuShell {
 
     private static volatile int lastPermissionResult = Integer.MIN_VALUE;
     private static volatile boolean listenerAdded = false;
+    private static final Map<String, ShellSession> sessions = new ConcurrentHashMap<>();
+    private static int sessionSeq = 0;
 
     private ShizukuShell() {
     }
@@ -119,6 +125,133 @@ public final class ShizukuShell {
                     process.destroy();
                 } catch (Throwable ignored) {
                 }
+            }
+        }
+    }
+
+    /**
+     * 启动一个常驻 sh 会话（供多实例控制台用），返回会话 id；失败返回 "ERR\n原因"。
+     * 进程以 shell 身份运行，cwd 与环境变量在会话内持续保持。
+     */
+    public static String spawn(String cwd) {
+        try {
+            IShizukuService svc = service();
+            String workdir = (cwd == null || cwd.isEmpty()) ? "/" : cwd;
+            IRemoteProcess proc = svc.newProcess(new String[]{"sh"}, null, workdir);
+            ParcelFileDescriptor outPfd = proc.getInputStream();
+            ParcelFileDescriptor errPfd = proc.getErrorStream();
+            ParcelFileDescriptor inPfd = proc.getOutputStream();
+            String id = String.valueOf(++sessionSeq);
+            ShellSession session = new ShellSession(id, proc,
+                    new FileInputStream(outPfd.getFileDescriptor()),
+                    new FileInputStream(errPfd.getFileDescriptor()),
+                    new FileOutputStream(inPfd.getFileDescriptor()),
+                    outPfd, errPfd, inPfd);
+            sessions.put(id, session);
+            session.start();
+            return id;
+        } catch (Throwable t) {
+            return "ERR\n" + t.getClass().getSimpleName() + ": " + t.getMessage();
+        }
+    }
+
+    /** 向常驻会话写入输入（含末尾换行）。返回 "退出码\n说明"。 */
+    public static String write(String sessionId, String text) {
+        ShellSession s = sessions.get(sessionId);
+        if (s == null || !s.isAlive()) return "1\n会话已结束";
+        try {
+            s.stdin.write(text.getBytes("UTF-8"));
+            s.stdin.flush();
+            return "0\n";
+        } catch (Throwable t) {
+            return "1\n" + t.getClass().getSimpleName() + ": " + t.getMessage();
+        }
+    }
+
+    /** 非阻塞取出累计输出。返回 "存活(1/0)\n输出文本"。 */
+    public static String read(String sessionId) {
+        ShellSession s = sessions.get(sessionId);
+        if (s == null) return "0\n";
+        return (s.isAlive() ? "1\n" : "0\n") + s.drain();
+    }
+
+    /** 1=存活，0=已退出，-1=会话不存在。 */
+    public static int alive(String sessionId) {
+        ShellSession s = sessions.get(sessionId);
+        return s == null ? -1 : (s.isAlive() ? 1 : 0);
+    }
+
+    public static void close(String sessionId) {
+        ShellSession s = sessions.remove(sessionId);
+        if (s != null) s.close();
+    }
+
+    private static final class ShellSession {
+        final String id;
+        final IRemoteProcess process;
+        final InputStream stdout;
+        final InputStream stderr;
+        final OutputStream stdin;
+        final ParcelFileDescriptor[] pfds;
+        final ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+        volatile boolean alive = true;
+
+        ShellSession(String id, IRemoteProcess process, InputStream stdout, InputStream stderr,
+                     OutputStream stdin, ParcelFileDescriptor outPfd, ParcelFileDescriptor errPfd,
+                     ParcelFileDescriptor inPfd) {
+            this.id = id;
+            this.process = process;
+            this.stdout = stdout;
+            this.stderr = stderr;
+            this.stdin = stdin;
+            this.pfds = new ParcelFileDescriptor[]{outPfd, errPfd, inPfd};
+        }
+
+        void start() {
+            final java.util.concurrent.atomic.AtomicInteger readers = new java.util.concurrent.atomic.AtomicInteger(2);
+            Runnable done = () -> {
+                if (readers.decrementAndGet() == 0) alive = false;
+            };
+            Thread outReader = new Thread(() -> { readAll(stdout); done.run(); }, "agate-sh-out-" + id);
+            Thread errReader = new Thread(() -> { readAll(stderr); done.run(); }, "agate-sh-err-" + id);
+            outReader.setDaemon(true);
+            errReader.setDaemon(true);
+            outReader.start();
+            errReader.start();
+        }
+
+        private void readAll(InputStream in) {
+            byte[] chunk = new byte[4096];
+            int n;
+            try {
+                while ((n = in.read(chunk)) > 0) {
+                    synchronized (buffer) { buffer.write(chunk, 0, n); }
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+
+        boolean isAlive() {
+            return alive;
+        }
+
+        String drain() {
+            synchronized (buffer) {
+                if (buffer.size() == 0) return "";
+                byte[] data = buffer.toByteArray();
+                buffer.reset();
+                return new String(data, java.nio.charset.StandardCharsets.UTF_8);
+            }
+        }
+
+        void close() {
+            alive = false;
+            try { process.destroy(); } catch (Throwable ignored) {}
+            try { stdin.close(); } catch (Throwable ignored) {}
+            try { stdout.close(); } catch (Throwable ignored) {}
+            try { stderr.close(); } catch (Throwable ignored) {}
+            for (ParcelFileDescriptor pfd : pfds) {
+                try { pfd.close(); } catch (Throwable ignored) {}
             }
         }
     }

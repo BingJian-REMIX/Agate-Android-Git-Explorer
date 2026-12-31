@@ -84,6 +84,7 @@ public static class AppSettings
     // ---------------------------------------------------------------- 控制台
 
     private const string KeyKeepHistory = "console_keep_history";
+    private const string KeyPtyHost = "console_pty_host";
 
     /// <summary>是否保留控制台命令历史（会话运行时状态始终随进程退出丢失）。</summary>
     public static bool KeepCommandHistory
@@ -93,6 +94,22 @@ public static class AppSettings
     }
 
     public static string CommandHistoryFile => Path.Combine(FileSystem.AppDataDirectory, "console_history.txt");
+
+    /// <summary>bash 模式首选 PTY 宿主：""=自动、shizuku、termux。</summary>
+    public static string PreferredPtyHost
+    {
+        get => Preferences.Default.Get(KeyPtyHost, string.Empty);
+        set
+        {
+            Preferences.Default.Set(KeyPtyHost, value);
+            Agate.Cmd.DefaultBackendFactory.PreferredHost = value switch
+            {
+                "shizuku" => Agate.Cmd.DefaultBackendFactory.RegisteredHosts.FirstOrDefault(h => h.Name == "Shizuku shell"),
+                "termux" => Agate.Cmd.DefaultBackendFactory.RegisteredHosts.FirstOrDefault(h => h.Name == "Termux PTY"),
+                _ => null
+            };
+        }
+    }
 
     // ---------------------------------------------------------------- GitHub Token
 

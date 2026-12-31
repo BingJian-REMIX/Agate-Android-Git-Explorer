@@ -38,6 +38,14 @@ public static class ShellAccess
     /// <summary>系统是否对 Android/data、Android/obb 施加了 FUSE 封锁（Android 11 起）。</summary>
     public static bool IsOsRestricted => OperatingSystem.IsAndroidVersionAtLeast(30);
 
+    /// <summary>当前状态的同步版本，供 UI 线程上的后端工厂直接读取。</summary>
+    public static ShellState State()
+    {
+        if (!IsAndroid) return ShellState.Unavailable;
+        var value = OnMain(() => CallInt("state"));
+        return value is 0 or 1 or 2 ? (ShellState)value : ShellState.Unavailable;
+    }
+
     /// <summary>当前状态。非 Android 平台永远 Unavailable。</summary>
     public static async Task<ShellState> GetStateAsync()
     {
@@ -192,6 +200,39 @@ public static class ShellAccess
         }
     }
 
+    // ---------------------------------------------------------------- 常驻会话（多实例控制台）
+
+    private static T OnMain<T>(Func<T> action)
+        => MainThread.IsMainThread ? action() : MainThread.InvokeOnMainThreadAsync(action).GetAwaiter().GetResult();
+
+    private static void OnMain(Action action)
+    {
+        if (MainThread.IsMainThread) action();
+        else MainThread.InvokeOnMainThreadAsync(action).GetAwaiter().GetResult();
+    }
+
+    /// <summary>启动常驻 sh 会话，返回会话 id；失败返回以 ERR 开头的说明。</summary>
+    public static string SpawnSession(string cwd) => OnMain(() => CallString("spawn", cwd));
+
+    public static (bool Ok, string Error) WriteSession(string id, string text)
+    {
+        var raw = OnMain(() => CallString2("write", id, text));
+        var (code, output) = SplitResult(raw);
+        return (code == 0, output.Trim());
+    }
+
+    public static (bool Alive, string Output) ReadSession(string id)
+    {
+        var raw = OnMain(() => CallString("read", id));
+        var index = raw.IndexOf('\n');
+        if (index < 0) return (false, string.Empty);
+        return (raw[..index] == "1", raw[(index + 1)..]);
+    }
+
+    public static int SessionAlive(string id) => OnMain(() => CallIntString("alive", id));
+
+    public static void CloseSession(string id) => OnMain(() => CallVoidString("close", id));
+
     // ---------------------------------------------------------------- 内部
 
     private static string ListCommand(string directory)
@@ -297,6 +338,66 @@ public static class ShellAccess
             return "-1\n" + ex.Message;
         }
     }
+
+    private static string CallString2(string method, string a, string b)
+    {
+        try
+        {
+            var type = BridgeType();
+            var id = JNIEnv.GetStaticMethodID(type, method,
+                "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;");
+            var ja = JNIEnv.NewString(a);
+            var jb = JNIEnv.NewString(b);
+            try
+            {
+                var result = JNIEnv.CallStaticObjectMethod(type, id, new JValue(ja), new JValue(jb));
+                return JNIEnv.GetString(result, JniHandleOwnership.TransferLocalRef) ?? string.Empty;
+            }
+            finally
+            {
+                JNIEnv.DeleteLocalRef(ja);
+                JNIEnv.DeleteLocalRef(jb);
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("shizuku-" + method, ex);
+            return "-1\n" + ex.Message;
+        }
+    }
+
+    private static int CallIntString(string method, string argument)
+    {
+        try
+        {
+            var type = BridgeType();
+            var id = JNIEnv.GetStaticMethodID(type, method, "(Ljava/lang/String;)I");
+            var ja = JNIEnv.NewString(argument);
+            try { return JNIEnv.CallStaticIntMethod(type, id, new JValue(ja)); }
+            finally { JNIEnv.DeleteLocalRef(ja); }
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("shizuku-" + method, ex);
+            return -1;
+        }
+    }
+
+    private static void CallVoidString(string method, string argument)
+    {
+        try
+        {
+            var type = BridgeType();
+            var id = JNIEnv.GetStaticMethodID(type, method, "(Ljava/lang/String;)V");
+            var ja = JNIEnv.NewString(argument);
+            try { JNIEnv.CallStaticVoidMethod(type, id, new JValue(ja)); }
+            finally { JNIEnv.DeleteLocalRef(ja); }
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("shizuku-" + method, ex);
+        }
+    }
 #else
     private static int CallInt(string method) => -1;
 
@@ -305,5 +406,11 @@ public static class ShellAccess
     private static void CallVoidInt(string method, int value) { }
 
     private static string CallString(string method, string argument) => "-1\n仅 Android 可用";
+
+    private static string CallString2(string method, string a, string b) => "-1\n仅 Android 可用";
+
+    private static int CallIntString(string method, string argument) => -1;
+
+    private static void CallVoidString(string method, string argument) { }
 #endif
 }

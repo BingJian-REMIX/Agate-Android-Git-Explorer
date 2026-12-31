@@ -1,3 +1,4 @@
+using Agate.Cmd;
 using Agate.Services;
 
 namespace Agate;
@@ -29,10 +30,61 @@ public partial class SettingsPage : ContentPage
         RefreshPerfStatus();
         RefreshShizukuDesc();
         KeepHistorySwitch.IsToggled = AppSettings.KeepCommandHistory;
+        PtyHostPicker.SelectedIndex = AppSettings.PreferredPtyHost switch
+        {
+            "shizuku" => 1,
+            "termux" => 2,
+            _ => 0
+        };
+        RefreshPtyStatus();
     }
 
     private void OnKeepHistoryToggled(object? sender, ToggledEventArgs e)
         => AppSettings.KeepCommandHistory = e.Value;
+
+    private void OnPtyHostChanged(object? sender, EventArgs e)
+    {
+        if (PtyHostPicker.SelectedIndex < 0) return;
+        AppSettings.PreferredPtyHost = PtyHostPicker.SelectedIndex switch
+        {
+            1 => "shizuku",
+            2 => "termux",
+            _ => string.Empty
+        };
+        RefreshPtyStatus();
+    }
+
+    private void RefreshPtyStatus()
+    {
+        var hosts = DefaultBackendFactory.RegisteredHosts;
+        PtyStatusLabel.Text = hosts.Count == 0
+            ? "PTY 宿主尚未初始化。"
+            : string.Join('\n', hosts.Select(h =>
+            {
+                var reason = h.UnavailableReason;
+                return reason is null ? $"{h.Name}：就绪" : $"{h.Name}：{reason}";
+            }));
+    }
+
+    private async void OnCopyBridgeScript(object? sender, EventArgs e)
+    {
+        try
+        {
+            await using var stream = await FileSystem.OpenAppPackageFileAsync("agate-pty-bridge.py");
+            using var reader = new StreamReader(stream);
+            var script = await reader.ReadToEndAsync();
+            await Clipboard.Default.SetTextAsync(script);
+            await this.SafeAlertAsync("已复制 Termux 桥脚本",
+                "在 Termux 中保存为 ~/agate-pty-bridge.py 后执行：\n\n" +
+                "python3 ~/agate-pty-bridge.py\n\n" +
+                "保持 Termux 窗口常驻，控制台切到 bash 即可连接 127.0.0.1:8099。", "好");
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("bridge-script", ex);
+            await this.SafeAlertAsync("复制失败", ex.Message, "好");
+        }
+    }
 
     /// <summary>Android 10 及以下没有 Android/data 的 FUSE 封锁，不该引导用户装 Shizuku。</summary>
     private void RefreshShizukuDesc()

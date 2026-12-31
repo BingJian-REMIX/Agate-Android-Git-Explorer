@@ -15,6 +15,15 @@ public sealed class SessionExitException : Exception
 /// </summary>
 public sealed class CmdBackend : ICommandBackend
 {
+    /// <summary>用于 Tab 补全的内建命令名。</summary>
+    public static readonly string[] BuiltinCommands =
+    [
+        "dir", "cd", "md", "mkdir", "rd", "rmdir", "copy", "xcopy", "move",
+        "ren", "rename", "del", "erase", "type", "cat", "tree", "findstr",
+        "grep", "set", "echo", "cls", "clear", "title", "ver", "whoami",
+        "pwd", "help", "exit"
+    ];
+
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Dictionary<string, string> _env = new(StringComparer.OrdinalIgnoreCase);
     private bool _alive = true;

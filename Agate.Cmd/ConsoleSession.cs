@@ -14,6 +14,8 @@ public interface ICommandBackend : IDisposable
 {
     SyntaxMode Syntax { get; }
     bool IsAlive { get; }
+    /// <summary>绑定会话后调用，常驻 PTY 后端可在此启动输出泵。</summary>
+    void Attach(ConsoleSession session) { }
     Task RunAsync(string line, ConsoleSession session, CancellationToken ct);
 }
 
@@ -111,6 +113,7 @@ public sealed class ConsoleSession : IDisposable
         _backendFactory = backendFactory;
         _backend = backendFactory(syntax, cwd);
         History = history ?? new CommandHistory(false);
+        _backend.Attach(this);
     }
 
     /// <summary>切换语法模式：重建后端，cwd / 历史 / 输出缓冲保持不变。</summary>
@@ -119,6 +122,7 @@ public sealed class ConsoleSession : IDisposable
         if (mode == Syntax) return;
         _backend.Dispose();
         _backend = _backendFactory(mode, Cwd);
+        _backend.Attach(this);
         Changed?.Invoke(this, EventArgs.Empty);
     }
 

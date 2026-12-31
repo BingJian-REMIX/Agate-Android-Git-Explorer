@@ -1,5 +1,6 @@
 using CommunityToolkit.Maui;
 using Microsoft.Extensions.Logging;
+using Agate.Cmd;
 using Agate.Services;
 
 #if ANDROID
@@ -43,6 +44,10 @@ public static class MauiProgram
             if (handler.PlatformView is Android.Webkit.WebView wv)
                 wv.SetLayerType(Android.Views.LayerType.Software, null);
         });
+
+        // 多实例控制台的常驻 PTY 宿主：Shizuku 优先，Termux 桥次之
+        DefaultBackendFactory.RegisterPtyHost(new ShizukuPtyHost());
+        DefaultBackendFactory.RegisterPtyHost(new TermuxPtyHost());
 #endif
 
 #if DEBUG
