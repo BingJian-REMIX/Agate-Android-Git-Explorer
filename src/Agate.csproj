@@ -80,6 +80,8 @@
 		<PackageReference Include="SharpCompress" Version="0.39.0" />
 		<!-- Markdown 渲染 -->
 		<PackageReference Include="Markdig" Version="0.41.0" />
+		<!-- 独立控制台工程：多实例会话与 Windows cmd 语法层，与 MAUI 解耦 -->
+		<ProjectReference Include="..\Agate.Cmd\Agate.Cmd.csproj" />
 		<!-- Windows/macOS/Linux 的原生库由 LibGit2Sharp.NativeBinaries 自带的 runtimes 提供。
 		     Android 不包含（官方包无 android RID，Redpoint 的第三方包也没有），
 		     需要自行提供 libgit2-5853918.so，详见 README「切到 Android」。 -->
