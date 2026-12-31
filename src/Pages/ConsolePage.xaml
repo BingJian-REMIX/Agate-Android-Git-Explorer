@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="Agate.ConsolePage"
+             Title="控制台">
+    <Grid RowDefinitions="Auto,Auto,*,Auto"
+          Padding="10,8,10,10"
+          RowSpacing="8"
+          BackgroundColor="{AppThemeBinding Light=#F7F8FC, Dark=#07090F}">
+
+        <!-- 会话标签栏 -->
+        <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+            <ScrollView Orientation="Horizontal" HorizontalScrollBarVisibility="Never">
+                <HorizontalStackLayout x:Name="Tabs" Spacing="6" VerticalOptions="Center" />
+            </ScrollView>
+            <Button Grid.Column="1"
+                    Text="+"
+                    Clicked="OnNewTab"
+                    WidthRequest="42"
+                    HeightRequest="36"
+                    CornerRadius="10"
+                    FontSize="20"
+                    Padding="0"
+                    TextColor="{AppThemeBinding Light=#FFFFFF, Dark=#07090F}"
+                    BackgroundColor="{AppThemeBinding Light=#5B4BE0, Dark=#7C5CFF}" />
+        </Grid>
+
+        <!-- 当前会话信息与控制 -->
+        <Grid Grid.Row="1" ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="6">
+            <Label x:Name="CwdLabel"
+                   Text=""
+                   FontSize="11"
+                   LineBreakMode="TailTruncation"
+                   VerticalOptions="Center"
+                   TextColor="{AppThemeBinding Light=#5F6779, Dark=#8B94A8}" />
+            <Button Grid.Column="1" x:Name="SyntaxButton"
+                    Text="cmd"
+                    Clicked="OnToggleSyntax"
+                    HeightRequest="32"
+                    Padding="10,0"
+                    CornerRadius="8"
+                    FontSize="11"
+                    Style="{StaticResource CtxButton}" />
+            <Button Grid.Column="2" Text="历史" Clicked="OnHistoryClicked"
+                    HeightRequest="32" Padding="10,0" CornerRadius="8"
+                    FontSize="11" Style="{StaticResource CtxButton}" />
+            <Button Grid.Column="3" Text="关闭" Clicked="OnCloseTab"
+                    HeightRequest="32" Padding="10,0" CornerRadius="8"
+                    FontSize="11" Style="{StaticResource CtxButton}" />
+        </Grid>
+
+        <!-- 输出区 -->
+        <Border Grid.Row="2"
+                BackgroundColor="{AppThemeBinding Light=#0E111B, Dark=#0B0E16}"
+                Stroke="{AppThemeBinding Light=#DCE1EC, Dark=#1E2434}"
+                StrokeThickness="1"
+                Padding="12,10">
+            <Border.StrokeShape>
+                <RoundRectangle CornerRadius="12" />
+            </Border.StrokeShape>
+            <ScrollView x:Name="OutputScroll" VerticalScrollBarVisibility="Always">
+                <Label x:Name="OutputLabel"
+                       Text=""
+                       FontFamily="Consolas"
+                       FontSize="12"
+                       LineBreakMode="WordWrap"
+                       TextColor="#E9ECF5" />
+            </ScrollView>
+        </Border>
+
+        <!-- 输入行 -->
+        <Grid Grid.Row="3" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+            <Border Grid.Column="0"
+                    BackgroundColor="{AppThemeBinding Light=#FFFFFF, Dark=#161A26}"
+                    Stroke="{AppThemeBinding Light=#DCE1EC, Dark=#232838}"
+                    StrokeThickness="1"
+                    Padding="10,0">
+                <Border.StrokeShape>
+                    <RoundRectangle CornerRadius="10" />
+                </Border.StrokeShape>
+                <Entry x:Name="InputEntry"
+                       Placeholder="输入命令（↑↓ 历史，Tab 补全）"
+                       PlaceholderColor="{AppThemeBinding Light=#9AA1B2, Dark=#4C5468}"
+                       TextColor="{AppThemeBinding Light=#14161F, Dark=#E9ECF5}"
+                       BackgroundColor="Transparent"
+                       FontFamily="Consolas"
+                       FontSize="13"
+                       HeightRequest="44"
+                       ReturnType="Go"
+                       Completed="OnSendClicked" />
+            </Border>
+            <Button Grid.Column="1" Text="运行" Clicked="OnSendClicked"
+                    WidthRequest="68" HeightRequest="44" CornerRadius="10"
+                    FontSize="13" FontAttributes="Bold"
+                    TextColor="#FFFFFF"
+                    BackgroundColor="{AppThemeBinding Light=#5B4BE0, Dark=#7C5CFF}" />
+        </Grid>
+    </Grid>
+</ContentPage>

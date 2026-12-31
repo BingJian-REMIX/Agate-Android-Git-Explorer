@@ -28,7 +28,11 @@ public partial class SettingsPage : ContentPage
         };
         RefreshPerfStatus();
         RefreshShizukuDesc();
+        KeepHistorySwitch.IsToggled = AppSettings.KeepCommandHistory;
     }
+
+    private void OnKeepHistoryToggled(object? sender, ToggledEventArgs e)
+        => AppSettings.KeepCommandHistory = e.Value;
 
     /// <summary>Android 10 及以下没有 Android/data 的 FUSE 封锁，不该引导用户装 Shizuku。</summary>
     private void RefreshShizukuDesc()

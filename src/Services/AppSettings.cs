@@ -81,6 +81,19 @@ public static class AppSettings
         set => PerformanceService.Mode = value;
     }
 
+    // ---------------------------------------------------------------- 控制台
+
+    private const string KeyKeepHistory = "console_keep_history";
+
+    /// <summary>是否保留控制台命令历史（会话运行时状态始终随进程退出丢失）。</summary>
+    public static bool KeepCommandHistory
+    {
+        get => Preferences.Default.Get(KeyKeepHistory, true);
+        set => Preferences.Default.Set(KeyKeepHistory, value);
+    }
+
+    public static string CommandHistoryFile => Path.Combine(FileSystem.AppDataDirectory, "console_history.txt");
+
     // ---------------------------------------------------------------- GitHub Token
 
     /// <summary>读 GitHub Token。SecureStorage 在部分设备上可能不可用，读失败返回 null 而非抛异常。</summary>

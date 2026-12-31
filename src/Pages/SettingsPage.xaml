@@ -132,6 +132,20 @@
                        FontSize="11" TextColor="{AppThemeBinding Light=#5F6779, Dark=#8B94A8}" />
             </VerticalStackLayout>
 
+            <!-- 控制台 -->
+            <VerticalStackLayout Spacing="8">
+                <Label Text="控制台" FontSize="13" FontAttributes="Bold"
+                       TextColor="{AppThemeBinding Light=#14161F, Dark=#E9ECF5}" />
+                <Label Text="多实例控制台会话关闭即丢失；命令历史可单独选择是否保留。"
+                       FontSize="11" TextColor="{AppThemeBinding Light=#9AA1B2, Dark=#4C5468}" />
+                <Grid ColumnDefinitions="*,Auto">
+                    <Label Text="保留命令历史" Grid.Column="0" VerticalOptions="Center"
+                           FontSize="12" TextColor="{AppThemeBinding Light=#14161F, Dark=#E9ECF5}" />
+                    <Switch x:Name="KeepHistorySwitch" Grid.Column="1" VerticalOptions="Center"
+                            Toggled="OnKeepHistoryToggled" />
+                </Grid>
+            </VerticalStackLayout>
+
             <!-- 清理回收站 -->
             <VerticalStackLayout Spacing="8">
                 <Label Text="清理回收站" FontSize="13" FontAttributes="Bold"

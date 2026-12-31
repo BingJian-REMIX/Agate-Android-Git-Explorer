@@ -911,6 +911,7 @@ public partial class MainPage : ContentPage
         }
 
         actions.Add("部署预览…");
+        actions.Add("控制台…");
         actions.Add(server.IsRunning ? "本地服务（运行中）" : "启动本地服务");
         actions.Add(_showHidden ? "隐藏隐藏文件" : "显示隐藏文件");
         actions.Add("选择项目");
@@ -951,6 +952,13 @@ public partial class MainPage : ContentPage
 
             case "部署预览…":
                 await StartDeployPreviewAsync();
+                break;
+
+            case "控制台…":
+                var cwd = string.IsNullOrEmpty(_relativePath)
+                    ? _root
+                    : Path.Combine(_root, _relativePath.Replace('/', Path.DirectorySeparatorChar));
+                await Navigation.PushAsync(new ConsolePage(cwd));
                 break;
 
             case "远程仓库…":
