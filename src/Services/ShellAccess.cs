@@ -25,7 +25,8 @@ public sealed record ShellEntry(string Name, string FullPath, bool IsDirectory, 
 /// <summary>
 /// 受限目录（Android/data、Android/obb）的访问通道。
 ///
-/// 这两个目录从 Android 11 起对第三方应用封锁，MANAGE_EXTERNAL_STORAGE 也不覆盖。
+/// Android 11（API 30）起这两个目录被 FUSE 封锁，MANAGE_EXTERNAL_STORAGE 也不覆盖；
+/// Android 10 及以下只要拿到 READ/WRITE_EXTERNAL_STORAGE 就能直接读写，无需 Shizuku。
 /// 有 Shizuku 时借它的 shell 身份执行命令绕开；没有时所有方法都安全降级。
 /// </summary>
 public static class ShellAccess
@@ -33,6 +34,9 @@ public static class ShellAccess
     private const int PermissionRequestCode = 4521;
 
     public static bool IsAndroid => OperatingSystem.IsAndroid();
+
+    /// <summary>系统是否对 Android/data、Android/obb 施加了 FUSE 封锁（Android 11 起）。</summary>
+    public static bool IsOsRestricted => OperatingSystem.IsAndroidVersionAtLeast(30);
 
     /// <summary>当前状态。非 Android 平台永远 Unavailable。</summary>
     public static async Task<ShellState> GetStateAsync()
@@ -59,10 +63,10 @@ public static class ShellAccess
         return await MainThread.InvokeOnMainThreadAsync(() => CallInt("shellUid"));
     }
 
-    /// <summary>路径是否落在系统封锁的 Android/data、Android/obb 里。</summary>
+    /// <summary>路径是否落在系统封锁的 Android/data、Android/obb 里（仅 Android 11+ 成立）。</summary>
     public static bool IsRestricted(string path)
     {
-        if (string.IsNullOrEmpty(path)) return false;
+        if (!IsOsRestricted || string.IsNullOrEmpty(path)) return false;
         var normalized = path.Replace('\\', '/').TrimEnd('/');
         foreach (var segment in new[] { "/Android/data", "/Android/obb" })
         {

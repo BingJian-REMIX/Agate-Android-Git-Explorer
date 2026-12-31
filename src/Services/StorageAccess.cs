@@ -11,6 +11,11 @@ public static class StorageAccess
 
     public static bool IsAndroid => OperatingSystem.IsAndroid();
 
+    /// <summary>Android 12 及以下读取共享存储需要运行时 READ_EXTERNAL_STORAGE；
+    /// Android 13+ 该权限已废弃。进入手机存储路径前必须检查申请结果。</summary>
+    public static bool NeedsRuntimeStoragePermission =>
+        IsAndroid && !OperatingSystem.IsAndroidVersionAtLeast(33);
+
     /// <summary>
     /// Android 10 及以下用 manifest 里的 READ/WRITE_EXTERNAL_STORAGE（安装时授予）；
     /// 11 起要看用户有没有在设置里打开「所有文件访问权限」。
@@ -74,10 +79,8 @@ public static class StorageAccess
         catch (Exception) { return false; }
     }
 
-    /// <summary>
-    /// 运行时申请「文件与媒体」权限，Android 12 及以下读取共享存储需要它。
-    /// 注意：它不能解锁 Android/data、Android/obb —— 那是系统级封锁，见 MainPage 的提示文案。
-    /// </summary>
+    /// <summary>运行时申请「文件与媒体」权限，Android 12 及以下读取共享存储（含 Android/data）需要它。
+    /// Android 13+ 已废弃该权限；Android 11+ 的 Android/data 封锁由 Shizuku 另行处理。</summary>
     public static async Task<bool> EnsureStoragePermissionAsync()
     {
 #if ANDROID

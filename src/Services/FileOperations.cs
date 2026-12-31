@@ -16,7 +16,7 @@ public static class FileOperations
 {
     /// <summary>
     /// 列目录，不查 Git 状态，供浏览手机任意目录用。
-    /// Android 上 Android/data、Android/obb 即使有全盘权限也读不了，
+    /// Android 11+ 上 Android/data、Android/obb 即使有全盘权限也读不了，
     /// 所以逐项 try，读不了的目录直接跳过而不是让整个列表失败。
     /// showHidden=false 时过滤掉以 . 开头的项。
     /// </summary>

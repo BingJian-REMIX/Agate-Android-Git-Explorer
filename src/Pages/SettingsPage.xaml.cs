@@ -27,7 +27,14 @@ public partial class SettingsPage : ContentPage
             _ => 0
         };
         RefreshPerfStatus();
+        RefreshShizukuDesc();
     }
+
+    /// <summary>Android 10 及以下没有 Android/data 的 FUSE 封锁，不该引导用户装 Shizuku。</summary>
+    private void RefreshShizukuDesc()
+        => ShizukuDescLabel.Text = ShellAccess.IsOsRestricted
+            ? "Android/data 与 Android/obb 从 Android 11 起禁止第三方应用访问。装上 Shizuku 并授权后，Agate 可以借它的 shell 身份读写这两个目录。"
+            : "Android 10 及以下授予「存储 / 文件与媒体」权限后即可直接读写 Android/data 与 Android/obb，无需 Shizuku；Android 11 起才需要。";
 
     private void RefreshPerfStatus()
         => PerfStatusLabel.Text = PerformanceService.Reason;

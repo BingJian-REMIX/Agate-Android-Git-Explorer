@@ -1160,7 +1160,10 @@ public sealed class GitService
         if (message.Contains("Permission denied", StringComparison.OrdinalIgnoreCase) ||
             message.Contains("EACCES", StringComparison.Ordinal) ||
             message.Contains("denied", StringComparison.OrdinalIgnoreCase))
-            return $"没有写入权限，无法在以下位置创建仓库：{target}\n手机存储根目录需要「所有文件访问」权限；Android/data 需要 Shizuku。";
+            return $"没有写入权限，无法在以下位置创建仓库：{target}\n" +
+                   (ShellAccess.IsOsRestricted
+                       ? "手机存储根目录需要「所有文件访问」权限；Android/data 需要 Shizuku。"
+                       : "请确认已为 Agate 授予「存储 / 文件与媒体」权限。");
 
         if (message.Contains("space", StringComparison.OrdinalIgnoreCase) ||
             message.Contains("No space left", StringComparison.OrdinalIgnoreCase))
@@ -1237,7 +1240,9 @@ public sealed class GitService
             throw new UnauthorizedAccessException(
                 "该目录没有写入权限，无法创建 .git。\n\n" +
                 "如果是手机存储里的普通目录，请到系统设置给 Agate 开启「所有文件访问」；" +
-                "如果是 Android/data、Android/obb，需要先配置 Shizuku。", ex);
+                (ShellAccess.IsOsRestricted
+                    ? "如果是 Android/data、Android/obb，需要先配置 Shizuku。"
+                    : "如果是 Android/data、Android/obb，请确认已授予「存储 / 文件与媒体」权限。"), ex);
         }
         catch (IOException ex)
         {

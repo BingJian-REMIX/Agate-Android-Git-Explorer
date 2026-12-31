@@ -242,8 +242,11 @@ public partial class MainPage : ContentPage
             if (StorageAccess.HasAllFilesAccess())
             {
                 _pendingPhoneStorage = false;
-                SwitchRoot(StorageAccess.ExternalRoot);
-                return;
+                if (await EnsureExternalStorageReadyAsync())
+                {
+                    SwitchRoot(StorageAccess.ExternalRoot);
+                    return;
+                }
             }
 
             _pendingPhoneStorage = false;
@@ -288,7 +291,8 @@ public partial class MainPage : ContentPage
                 return;
             }
 
-            if (StorageAccess.HasAllFilesAccess() && StorageAccess.ExternalRootExists())
+            if (StorageAccess.HasAllFilesAccess() && StorageAccess.ExternalRootExists()
+                && await EnsureExternalStorageReadyAsync())
             {
                 SwitchRoot(StorageAccess.ExternalRoot);
                 return;
@@ -424,12 +428,17 @@ public partial class MainPage : ContentPage
                     ? "Android/obb"
                     : null;
 
-            if (protectedDir is not null)
+            if (protectedDir is not null && ShellAccess.IsOsRestricted)
             {
                 await this.SafeAlertAsync("系统保护目录",
                     $"{protectedDir} 从 Android 11 起禁止第三方应用访问，" +
                     "「所有文件访问」权限也无法绕过。\n\n" +
                     "可用系统自带「文件管理」、或安装 Shizuku 后授权访问。", "好");
+            }
+            else if (protectedDir is not null)
+            {
+                await this.SafeAlertAsync("无权限访问",
+                    $"无法读取 {protectedDir}。请确认已为 Agate 授予「存储 / 文件与媒体」权限。", "好");
             }
             else
             {
@@ -1982,6 +1991,18 @@ public partial class MainPage : ContentPage
 
     // ------------------------------------------------------------ 浏览位置
 
+    /// <summary>进入手机存储前确保运行时存储权限。Android 12 及以下缺它时 Android/data 会读不到。</summary>
+    private async Task<bool> EnsureExternalStorageReadyAsync()
+    {
+        if (!StorageAccess.NeedsRuntimeStoragePermission) return true;
+        if (await StorageAccess.EnsureStoragePermissionAsync()) return true;
+
+        await this.SafeAlertAsync("需要存储权限",
+            "Android 12 及以下读取手机存储（含 Android/data）需要「存储 / 文件与媒体」权限，" +
+            "请在系统设置中为 Agate 打开后重试。", "好");
+        return false;
+    }
+
     private async void OnPhoneStorageTapped(object? sender, TappedEventArgs e)
     {
         if (!StorageAccess.HasAllFilesAccess())
@@ -1997,9 +2018,7 @@ public partial class MainPage : ContentPage
             return;
         }
 
-        // Android 12 及以下读取共享存储需要运行时权限；Android 13+ 该权限已废弃，
-        // 这里拿到 Denied 也不影响后续（受限目录另有说明，见 LoadAsync 的异常分支）。
-        await StorageAccess.EnsureStoragePermissionAsync();
+        if (!await EnsureExternalStorageReadyAsync()) return;
 
         if (!StorageAccess.ExternalRootExists())
         {
